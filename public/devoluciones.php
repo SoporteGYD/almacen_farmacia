@@ -7,6 +7,10 @@ require_once __DIR__ . '/../app/controllers/DevolucionController.php';
 
 requireLogin();
 
+// Módulo retirado: no se permite acceso ni operaciones por URL directa.
+http_response_code(403);
+exit('El módulo de Devoluciones ya no está disponible.');
+
 date_default_timezone_set('America/Mexico_City');
 
 if (session_status() !== PHP_SESSION_ACTIVE) {

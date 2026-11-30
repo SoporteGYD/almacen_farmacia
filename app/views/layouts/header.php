@@ -87,10 +87,6 @@ $puedeRecibirTickets =
     $esAdmin
     || (($esEncargado || $esJefeAlmacen) && $almacenId === 1);
 
-$puedeVerDevoluciones =
-    $esAdmin
-    || $esEncargado
-    || $esGerente;
 
 ?>
 
@@ -360,6 +356,11 @@ $puedeVerDevoluciones =
 <?php if ($user): ?>
 
     <nav class="navbar">
+        <?php if (esInventarios($user)): ?>
+            <a href="existencias.php">Existencias</a>
+            <a href="inventarios_fisico.php">Inventario Físico</a>
+            <a href="inventarios_virtual.php">Inventario Virtual</a>
+        <?php else: ?>
 
         <?php if (!$esJefeAlmacen): ?>
 
@@ -453,13 +454,6 @@ $puedeVerDevoluciones =
 
         <?php endif; ?>
 
-        <?php if ($puedeVerDevoluciones): ?>
-
-            <a href="devoluciones.php">
-                Devoluciones
-            </a>
-
-        <?php endif; ?>
 
         <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>
 
@@ -521,6 +515,7 @@ $puedeVerDevoluciones =
 
         <?php endif; ?>
 
+        <?php endif; ?>
     </nav>
 
 <?php endif; ?>

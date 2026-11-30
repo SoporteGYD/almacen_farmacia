@@ -25,6 +25,7 @@ class ExistenciaController
 
     private function almacenSesionId(): int
     {
+        if (strtoupper(trim($_SESSION['user']['rol'] ?? '')) === 'INVENTARIOS') return 1;
         return (int)($_SESSION['user']['almacen_id'] ?? 0);
     }
 

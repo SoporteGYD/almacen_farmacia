@@ -2670,14 +2670,6 @@ require __DIR__
                     </strong>
                 </span>
 
-                <span class="existencia-disponible">
-                    Disponible para solicitar:
-                    <strong>
-                        ${formatearCantidad(
-                            existenciaDisponible
-                        )}
-                    </strong>
-                </span>
 
                 ${cantidadReservada > 0
                     ? `
@@ -2844,15 +2836,6 @@ require __DIR__
                             </strong>
                         </span>
 
-                        <span class="existencia-disponible">
-                            Disponible para solicitar:
-                            <strong>
-                                ${formatearCantidad(
-                                    producto
-                                        .existencia_disponible
-                                )}
-                            </strong>
-                        </span>
 
                         ${cantidadDevolucion > 0
                             ? `

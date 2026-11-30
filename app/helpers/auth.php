@@ -465,8 +465,25 @@ function verificarAccesoJefeAlmacen(): void
     exit;
 }
 
+function esInventarios(?array $usuario = null): bool
+{
+    $usuario = $usuario ?? currentUser();
+    return strtoupper(trim((string) ($usuario['rol'] ?? ''))) === 'INVENTARIOS';
+}
+
+function verificarAccesoInventarios(): void
+{
+    if (!esInventarios()) return;
+    $archivo = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (in_array($archivo, ['existencias.php', 'inventarios_fisico.php', 'inventarios_virtual.php', 'session_keepalive.php', 'logout.php'], true)) return;
+    http_response_code(403);
+    echo 'Acceso denegado: perfil exclusivo de Inventarios.';
+    exit;
+}
+
 function paginaInicialUsuario(?array $usuario = null): string
 {
+    if (esInventarios($usuario)) return 'inventarios_fisico.php';
     return esJefeAlmacenLimitado($usuario)
         ? 'resurtidos.php'
         : 'dashboard.php';
@@ -483,6 +500,7 @@ function requireLogin(): void
     renovarCookieSesion();
 
     verificarAccesoJefeAlmacen();
+    verificarAccesoInventarios();
 
     auditTrackCurrentRequest();
 }

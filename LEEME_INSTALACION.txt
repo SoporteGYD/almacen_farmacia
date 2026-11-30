@@ -1,0 +1,13 @@
+ACTUALIZACIÓN — INVENTARIOS FÍSICO / CIUDAD HIDALGO
+
+1. Respaldar proyecto y base de datos. En XAMPP crear una rama de pruebas (git switch -c inventarios-fisico).
+2. Extraer este ZIP en C:\xampp\htdocs\almacen-farmacia conservando carpetas y reemplazando únicamente los archivos incluidos. No sustituir la carpeta completa.
+3. En phpMyAdmin seleccionar la base del sistema; ejecutar database/agregar_rol_inventarios.sql. Revisar que rol incluya INVENTARIOS y mantenga los roles anteriores. El script no importa datos ni altera existencias.
+4. Iniciar como administrador y crear usuario INVENTARIOS. Se asigna almacén 1 (Ciudad Hidalgo) automáticamente. Cerrar sesión y entrar con el usuario nuevo.
+5. Probar Existencias, Inventario Físico (rack/nivel/zona, conteo y filtro de stock), imprimir A4 vertical escala 100%, sin encabezados ni pies del navegador. Comprobar 25 renglones, orden por zona y stock por ubicación. Probar un producto en dos zonas y una zona con stock cero.
+6. Confirmar que usuarios de bodega mantienen sus módulos anteriores y que INVENTARIOS recibe 403 al intentar abrirlos directamente.
+7. Revisar git status y git diff antes de subir. No subir a producción hasta completar las pruebas.
+
+Inventario Virtual del nuevo rol es una pantalla informativa, pendiente de desarrollo.
+La existencia se obtiene de producto_existencias, por producto y zona de Ciudad Hidalgo; no se utiliza el stock global. Se incluyen productos activos con ubicación registrada.
+Validación realizada: sintaxis PHP y prueba aislada de orden y cantidades. No se conectó a la BD real.
