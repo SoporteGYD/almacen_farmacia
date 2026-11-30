@@ -87,10 +87,6 @@ $puedeRecibirTickets =
     $esAdmin
     || (($esEncargado || $esJefeAlmacen) && $almacenId === 1);
 
-$puedeVerDevoluciones =
-    $esAdmin
-    || $esEncargado
-    || $esGerente;
 
 ?>
 
@@ -453,13 +449,6 @@ $puedeVerDevoluciones =
 
         <?php endif; ?>
 
-        <?php if ($puedeVerDevoluciones): ?>
-
-            <a href="devoluciones.php">
-                Devoluciones
-            </a>
-
-        <?php endif; ?>
 
         <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>
 
