@@ -293,6 +293,22 @@ $puedeRecibirTickets =
                 bottom: 14px;
             }
         }
+
+        /* Menú agrupado: aislado del resto de los módulos */
+        .navbar.gd-menu { overflow: visible !important; flex-wrap: wrap !important; align-items: center; gap: 5px !important; }
+        .gd-menu .gd-group { position: relative; margin: 0; min-width: 0; }
+        .gd-menu .gd-group > summary { display:flex; align-items:center; gap:8px; padding:10px 14px; border-radius:8px; cursor:pointer; list-style:none; color:#173e65; font-weight:600; font-size:14px; white-space:nowrap; }
+        .gd-menu summary::-webkit-details-marker { display:none; }
+        .gd-menu .gd-group > summary::after { content:''; width:6px; height:6px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin-left:3px; margin-top:-3px; }
+        .gd-menu .gd-group[open] > summary::after { transform:rotate(225deg); margin-top:3px; }
+        .gd-menu .gd-group[open] > summary,.gd-menu .gd-group.gd-current > summary,.gd-menu summary:hover { background:#e6eff9; color:#174a7d; }
+        .gd-menu .gd-dropdown { position:absolute; top:100%; left:0; min-width:230px; max-width:calc(100vw - 30px); padding:6px; background:white; border:1px solid #d9e3ee; border-radius:10px; box-shadow:0 12px 28px #173e6529; z-index:1001; }
+        .gd-menu .gd-group:last-child .gd-dropdown { left:auto; right:0; }
+        .gd-menu .gd-dropdown a { display:flex !important; align-items:center; justify-content:space-between; border-radius:6px !important; padding:11px 12px !important; white-space:normal; font-size:14px; text-decoration:none; }
+        .gd-menu a[aria-current="page"] { background:#e6eff9 !important; color:#174a7d !important; font-weight:700 !important; }
+        .gd-menu summary:focus-visible,.gd-menu a:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+        @media(max-width:900px) { .navbar.gd-menu { position:relative !important; top:auto !important; display:grid !important; grid-template-columns:minmax(0,1fr) !important; padding:8px 12px !important; } .gd-menu .gd-group > summary { justify-content:space-between; min-height:44px; } .gd-menu .gd-dropdown { position:static; min-width:0; max-width:none; box-shadow:none; margin:2px 0 6px; } .gd-menu .gd-home { border-radius:8px !important; } }
+        @media print { .navbar.gd-menu { display:none !important; } }
     </style>
 </head>
 
@@ -355,51 +371,21 @@ $puedeRecibirTickets =
 
 <?php if ($user): ?>
 
-    <nav class="navbar">
-
-        <?php if (!$esJefeAlmacen): ?>
-
-            <a href="dashboard.php">
-                Inicio
-            </a>
-
-        <?php endif; ?>
-
-        <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>
-
-            <a href="productos.php">
-                Productos
-            </a>
-
-            <a href="entradas.php">
-                Entradas
-            </a>
-
-            <a href="salidas.php">
-                Salidas
-            </a>
-
-        <?php endif; ?>
-
-        <?php if (!$esJefeAlmacen): ?>
-
-            <a href="existencias.php">
-                Existencias
-            </a>
-
-        <?php endif; ?>
-
-        <?php if ($puedeVerAgotados): ?>
-
-            <a href="agotados.php">
-                Agotados
-            </a>
-
-        <?php endif; ?>
-
-        <?php if ($puedeVerResurtidos): ?>
-
-            <a
+    <nav class="navbar gd-menu" aria-label="Menú principal">
+            <?php if (!$esJefeAlmacen): ?><a class="gd-home" href="dashboard.php">Inicio</a><?php endif; ?>
+            <?php if (!$esJefeAlmacen || $puedeVerAgotados): ?>
+            <details class="gd-group"><summary>Almacén</summary><div class="gd-dropdown">
+                <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?><a href="productos.php">Productos</a><?php endif; ?>
+                <?php if (!$esJefeAlmacen): ?><a href="existencias.php">Existencias</a><?php endif; ?>
+                <?php if ($puedeVerAgotados): ?><a href="agotados.php">Agotados</a><?php endif; ?>
+            </div></details><?php endif; ?>
+            <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>
+            <details class="gd-group"><summary>Movimientos</summary><div class="gd-dropdown">
+                <a href="entradas.php">Entradas</a><a href="salidas.php">Salidas</a>
+            </div></details><?php endif; ?>
+            <?php if ($puedeVerResurtidos || $puedeVerTickets): ?>
+            <details class="gd-group"><summary>Solicitudes <span class="contador-resurtidos gd-total" hidden aria-label="Solicitudes pendientes"></span></summary><div class="gd-dropdown">
+                <?php if ($puedeVerResurtidos): ?><a
                 href="resurtidos.php"
                 class="nav-resurtidos"
                 id="enlaceResurtidos"
@@ -419,13 +405,8 @@ $puedeRecibirTickets =
                     </span>
 
                 <?php endif; ?>
-            </a>
-
-        <?php endif; ?>
-
-        <?php if ($puedeVerTickets): ?>
-
-            <a
+            </a><?php endif; ?>
+                <?php if ($puedeVerTickets): ?><a
                 href="tickets.php"
                 class="nav-resurtidos"
                 id="enlaceTickets"
@@ -445,72 +426,47 @@ $puedeRecibirTickets =
                     </span>
 
                 <?php endif; ?>
-            </a>
-
-        <?php endif; ?>
-
-
-        <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>
-
-            <a href="kardex.php">
-                Kardex
-            </a>
-
-            <a href="reportes.php">
-                Reportes
-            </a>
-
-            <a href="historial_entradas.php">
-                Historial de Entradas
-            </a>
-
-            <a href="historial_salidas.php">
-                Historial Salidas
-            </a>
-
-        <?php endif; ?>
-
-        <?php if ($puedeVerInventarios): ?>
-
-            <a href="inventario_fisico.php">
-                Inventario Físico
-            </a>
-
-        <?php endif; ?>
-
-        <?php if ($puedeVerInventarioVirtual): ?>
-
-            <a href="inventario_virtual.php">
-                Inventario Virtual
-            </a>
-
-            <a href="inventario_virtual_historial.php">
-                Historial Virtual
-            </a>
-
-        <?php endif; ?>
-
-        <?php if ($esAdmin): ?>
-
-            <a href="historial_movimientos.php">
-                Historial de Movimientos
-            </a>
-
-            <a href="usuario.php">
-                Usuarios
-            </a>
-
-        <?php endif; ?>
-
-        <?php if ($esAdmin || $esEncargado): ?>
-
-            <a href="respaldos.php">
-                Respaldos
-            </a>
-
-        <?php endif; ?>
-
+            </a><?php endif; ?>
+            </div></details><?php endif; ?>
+            <?php if ($puedeVerInventarios || $puedeVerInventarioVirtual): ?>
+            <details class="gd-group"><summary>Inventarios</summary><div class="gd-dropdown">
+                <?php if ($puedeVerInventarios): ?><a href="inventario_fisico.php">Inventario Físico</a><?php endif; ?>
+                <?php if ($puedeVerInventarioVirtual): ?><a href="inventario_virtual.php">Inventario Virtual</a><a href="inventario_virtual_historial.php">Historial Virtual</a><?php endif; ?>
+            </div></details><?php endif; ?>
+            <?php if ((!$esGerente && !$esConsulta && !$esJefeAlmacen) || $esAdmin): ?>
+            <details class="gd-group"><summary>Reportes e historiales</summary><div class="gd-dropdown">
+                <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>
+                <a href="kardex.php">Kardex</a><a href="reportes.php">Reportes</a><a href="historial_entradas.php">Historial de Entradas</a><a href="historial_salidas.php">Historial de Salidas</a>
+                <?php endif; ?>
+                <?php if ($esAdmin): ?><a href="historial_movimientos.php">Historial de Movimientos</a><?php endif; ?>
+            </div></details><?php endif; ?>
+            <?php if ($esAdmin || $esEncargado): ?>
+            <details class="gd-group"><summary>Administración</summary><div class="gd-dropdown">
+                <?php if ($esAdmin): ?><a href="usuario.php">Usuarios</a><?php endif; ?>
+                <a href="respaldos.php">Respaldos</a>
+            </div></details><?php endif; ?>
     </nav>
+    <script>
+    (() => {
+        const nav = document.querySelector('.gd-menu');
+        if (!nav) return;
+        const groups = [...nav.querySelectorAll('.gd-group')];
+        groups.forEach(group => group.querySelector('summary').addEventListener('click', () => {
+            if (!group.open) groups.forEach(other => { if (other !== group) other.open = false; });
+        }));
+        document.addEventListener('click', event => { if (!nav.contains(event.target)) groups.forEach(g => g.open = false); });
+        document.addEventListener('keydown', event => { if (event.key === 'Escape') { const open = groups.find(g => g.open); if (open) { open.open = false; open.querySelector('summary').focus(); } } });
+        const page = location.pathname.split('/').pop();
+        nav.querySelectorAll('a').forEach(a => { if (a.getAttribute('href') === page) { a.setAttribute('aria-current','page'); const group = a.closest('.gd-group'); if (group) group.classList.add('gd-current'); } });
+        const total = nav.querySelector('.gd-total');
+        if (total) {
+            const badges = [...nav.querySelectorAll('#contadorResurtidos,#contadorTickets')];
+            const update = () => { const count = badges.reduce((sum,b) => sum + (b.hidden ? 0 : (parseInt(b.textContent,10)||0)),0); total.textContent = count; total.hidden = count === 0; };
+            const observer = new MutationObserver(update);
+            badges.forEach(b => observer.observe(b,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true})); update();
+        }
+    })();
+    </script>
 
 <?php endif; ?>
 
