@@ -377,6 +377,7 @@ $puedeRecibirTickets =
             <details class="gd-group"><summary>Inventarios</summary><div class="gd-dropdown">
                 <a href="inventarios_fisico.php">Inventario Físico</a>
                 <a href="inventarios_virtual.php">Inventario Virtual</a>
+                <a href="inventarios_control.php">Control de Inventarios</a>
             </div></details>
         <?php else: ?>
             <?php if (!$esJefeAlmacen): ?><a class="gd-home" href="dashboard.php">Inicio</a><?php endif; ?>

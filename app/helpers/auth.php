@@ -475,7 +475,7 @@ function verificarAccesoInventarios(): void
 {
     if (!esInventarios()) return;
     $archivo = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
-    if (in_array($archivo, ['existencias.php', 'inventarios_fisico.php', 'inventarios_virtual.php', 'session_keepalive.php', 'logout.php'], true)) return;
+    if (in_array($archivo, ['existencias.php', 'inventarios_fisico.php', 'inventarios_virtual.php', 'inventarios_control.php', 'session_keepalive.php', 'logout.php'], true)) return;
     http_response_code(403);
     echo 'Acceso denegado: perfil exclusivo de Inventarios.';
     exit;
