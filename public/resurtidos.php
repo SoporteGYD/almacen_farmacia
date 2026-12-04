@@ -2631,10 +2631,6 @@ require __DIR__
                     producto.cantidad_reservada
                 );
 
-            const cantidadDevolucion =
-                normalizarCantidadVisual(
-                    producto.cantidad_devolucion
-                );
 
             const elemento =
                 document.createElement('button');
@@ -2684,24 +2680,6 @@ require __DIR__
                     `
                     : ''}
 
-                ${cantidadDevolucion > 0
-                    ? `
-                        <span class="cantidad-devolucion">
-                            Apartado en devoluciones:
-                            <strong>
-                                ${formatearCantidad(
-                                    cantidadDevolucion
-                                )}
-                                ${cantidadDevolucion === 1
-                                    ? 'pieza'
-                                    : 'piezas'}
-                            </strong>
-                            <small>
-                                Ya descontado de lo disponible.
-                            </small>
-                        </span>
-                    `
-                    : ''}
             `;
 
             elemento.addEventListener(
@@ -2769,10 +2747,6 @@ require __DIR__
                 cantidad_reservada:
                     normalizarCantidadVisual(
                         producto.cantidad_reservada
-                    ),
-                cantidad_devolucion:
-                    normalizarCantidadVisual(
-                        producto.cantidad_devolucion
                     )
             });
         }
@@ -2801,10 +2775,6 @@ require __DIR__
                 const fila =
                     document.createElement('div');
 
-                const cantidadDevolucion =
-                    normalizarCantidadVisual(
-                        producto.cantidad_devolucion
-                    );
 
                 fila.className = 'producto-agregado';
 
@@ -2837,24 +2807,6 @@ require __DIR__
                         </span>
 
 
-                        ${cantidadDevolucion > 0
-                            ? `
-                                <span class="cantidad-devolucion">
-                                    Apartado en devoluciones:
-                                    <strong>
-                                        ${formatearCantidad(
-                                            cantidadDevolucion
-                                        )}
-                                        ${cantidadDevolucion === 1
-                                            ? 'pieza'
-                                            : 'piezas'}
-                                    </strong>
-                                    <small>
-                                        Ya descontado de lo disponible.
-                                    </small>
-                                </span>
-                            `
-                            : ''}
                     </div>
 
                     <div class="producto-cantidad">

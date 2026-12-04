@@ -74,8 +74,6 @@ class Resurtido
             ':longitud_codigo' => $cantidadDigitos,
             ':longitud_codigo_barras' => $cantidadDigitos,
             ':almacen_reservado_busqueda' =>
-                $almacenId,
-            ':almacen_devolucion_busqueda' =>
                 $almacenId
         ];
 
@@ -109,10 +107,6 @@ class Resurtido
                     - COALESCE(
                         reservas.cantidad_reservada,
                         0
-                    )
-                    - COALESCE(
-                        devoluciones_activas.cantidad_devolucion,
-                        0
                     ),
                     0
                 ) AS existencia_disponible,
@@ -125,12 +119,7 @@ class Resurtido
                 COALESCE(
                     reservas.cantidad_reservada,
                     0
-                ) AS cantidad_reservada,
-
-                COALESCE(
-                    devoluciones_activas.cantidad_devolucion,
-                    0
-                ) AS cantidad_devolucion
+                ) AS cantidad_reservada
 
             FROM productos AS p
 
@@ -196,22 +185,6 @@ class Resurtido
             ) AS reservas
                 ON reservas.producto_id = p.id
 
-            LEFT JOIN (
-                SELECT
-                    d.producto_id,
-                    SUM(d.piezas) AS cantidad_devolucion
-                FROM devoluciones AS d
-                WHERE
-                    d.almacen_id =
-                        :almacen_devolucion_busqueda
-                    AND COALESCE(d.tiene_ticket, 0) = 0
-                    AND d.estatus IN (
-                        'PENDIENTE',
-                        'EN_PROCESO'
-                    )
-                GROUP BY d.producto_id
-            ) AS devoluciones_activas
-                ON devoluciones_activas.producto_id = p.id
 
             WHERE p.estado = 1
 
@@ -255,9 +228,6 @@ class Resurtido
                 $producto['cantidad_reservada'] ?? 0
             );
 
-            $producto['cantidad_devolucion'] = (int) (
-                $producto['cantidad_devolucion'] ?? 0
-            );
         }
 
         unset($producto);
@@ -2213,8 +2183,6 @@ class Resurtido
 
         $params = [
             ':almacen_reservado_stock' =>
-                $almacenId,
-            ':almacen_devolucion_stock' =>
                 $almacenId
         ];
 
@@ -2253,10 +2221,6 @@ class Resurtido
                     - COALESCE(
                         reservas.cantidad_reservada,
                         0
-                    )
-                    - COALESCE(
-                        devoluciones_activas.cantidad_devolucion,
-                        0
                     ),
                     0
                 ) AS existencia_disponible,
@@ -2269,12 +2233,7 @@ class Resurtido
                 COALESCE(
                     reservas.cantidad_reservada,
                     0
-                ) AS cantidad_reservada,
-
-                COALESCE(
-                    devoluciones_activas.cantidad_devolucion,
-                    0
-                ) AS cantidad_devolucion
+                ) AS cantidad_reservada
 
             FROM productos AS p
 
@@ -2333,22 +2292,6 @@ class Resurtido
             ) AS reservas
                 ON reservas.producto_id = p.id
 
-            LEFT JOIN (
-                SELECT
-                    d.producto_id,
-                    SUM(d.piezas) AS cantidad_devolucion
-                FROM devoluciones AS d
-                WHERE
-                    d.almacen_id =
-                        :almacen_devolucion_stock
-                    AND COALESCE(d.tiene_ticket, 0) = 0
-                    AND d.estatus IN (
-                        'PENDIENTE',
-                        'EN_PROCESO'
-                    )
-                GROUP BY d.producto_id
-            ) AS devoluciones_activas
-                ON devoluciones_activas.producto_id = p.id
 
             WHERE
                 p.estado = 1
@@ -2362,8 +2305,7 @@ class Resurtido
                 p.id,
                 p.codigo,
                 p.descripcion,
-                reservas.cantidad_reservada,
-                devoluciones_activas.cantidad_devolucion
+                reservas.cantidad_reservada
         ";
 
         $stmt = $this->db->prepare($sql);
@@ -2400,11 +2342,6 @@ class Resurtido
                     ?? 0
                 );
 
-            $producto['cantidad_devolucion'] =
-                (float) (
-                    $producto['cantidad_devolucion']
-                    ?? 0
-                );
 
             $existencias[$productoId] = $producto;
         }
