@@ -372,6 +372,14 @@ $puedeRecibirTickets =
 <?php if ($user): ?>
 
     <nav class="navbar gd-menu" aria-label="Menú principal">
+        <?php if (function_exists('esInventarios') && esInventarios($user)): ?>
+            <a class="gd-home" href="existencias.php">Existencias</a>
+            <details class="gd-group"><summary>Inventarios</summary><div class="gd-dropdown">
+                <a href="inventarios_fisico.php">Inventario Físico</a>
+                <a href="inventarios_virtual.php">Inventario Virtual</a>
+                <a href="inventarios_control.php">Control de Inventarios</a>
+            </div></details>
+        <?php else: ?>
             <?php if (!$esJefeAlmacen): ?><a class="gd-home" href="dashboard.php">Inicio</a><?php endif; ?>
             <?php if (!$esJefeAlmacen || $puedeVerAgotados): ?>
             <details class="gd-group"><summary>Almacén</summary><div class="gd-dropdown">
@@ -433,6 +441,13 @@ $puedeRecibirTickets =
                 <?php if ($puedeVerInventarios): ?><a href="inventario_fisico.php">Inventario Físico</a><?php endif; ?>
                 <?php if ($puedeVerInventarioVirtual): ?><a href="inventario_virtual.php">Inventario Virtual</a><a href="inventario_virtual_historial.php">Historial Virtual</a><?php endif; ?>
             </div></details><?php endif; ?>
+            <?php if ($esAdmin): ?>
+            <details class="gd-group"><summary>Área de Inventarios</summary><div class="gd-dropdown">
+                <a href="inventarios_fisico.php">Inventario Físico (Área)</a>
+                <a href="inventarios_virtual.php">Inventario Virtual (Área)</a>
+                <a href="inventarios_control.php">Control de Inventarios</a>
+                <a href="inventarios_control.php#reportes">Reportes de Inventarios</a>
+            </div></details><?php endif; ?>
             <?php if ((!$esGerente && !$esConsulta && !$esJefeAlmacen) || $esAdmin): ?>
             <details class="gd-group"><summary>Reportes e historiales</summary><div class="gd-dropdown">
                 <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>
@@ -445,6 +460,7 @@ $puedeRecibirTickets =
                 <?php if ($esAdmin): ?><a href="usuario.php">Usuarios</a><?php endif; ?>
                 <a href="respaldos.php">Respaldos</a>
             </div></details><?php endif; ?>
+        <?php endif; ?>
     </nav>
     <script>
     (() => {

@@ -1,0 +1,132 @@
+<?php
+require_once __DIR__.'/InventariosAreaController.php';
+require_once __DIR__.'/../helpers/inventarios_audit.php';
+class InventariosControlController {
+ private PDO $db;
+ public function __construct(?PDO $db=null){$this->db=$db??(new Database())->connect();}
+ private function q($sql,$args=[]){$s=$this->db->prepare($sql);$s->execute($args);return $s;}
+ public function jornadas(){return $this->q("SELECT id,nombre,creado_en,cerrado_en,fusionada_en_id, CASE WHEN JSON_VALID(resumen_json) THEN JSON_EXTRACT(resumen_json,'$.cancelada') ELSE NULL END cancelada FROM inventarios_jornadas ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);}
+ public function jornada($id,$lock=false){$j=$this->q('SELECT * FROM inventarios_jornadas WHERE id=?'.($lock?' FOR UPDATE':''),[$id])->fetch(PDO::FETCH_ASSOC);if(!$j)throw new DomainException('Jornada no encontrada.');return $j;}
+ private static function key($r){return $r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];}
+ public function live(){
+  $raw=$this->q("SELECT p.id producto_id,p.codigo,p.descripcion,pe.ubicacion,pe.existencia,pe.updated_at FROM producto_existencias pe JOIN productos p ON p.id=pe.producto_id WHERE UPPER(TRIM(pe.sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') AND (p.estado=1 OR pe.existencia<>0)")->fetchAll(PDO::FETCH_ASSOC);
+  $out=[];foreach($raw as $r){$m=[];if(preg_match('/^R(\d+)N(\d+)Z(\d+)(?:\s*-\s*.+)?$/i',trim($r['ubicacion']??''),$m)){[$r['rack'],$r['nivel'],$r['zona']]=[(int)$m[1],(int)$m[2],(int)$m[3]];}else{if(!(int)$r['existencia'])continue;[$r['rack'],$r['nivel'],$r['zona']]=[0,0,0];}
+   $k=self::key($r);if(!isset($out[$k])){$out[$k]=$r;$out[$k]['existencia']=0;} $out[$k]['existencia']+=(int)$r['existencia'];$out[$k]['updated_at']=max($out[$k]['updated_at']??'', $r['updated_at']??'');
+  }return $out;
+ }
+ public function crear($nombre,$u){
+  $nombre=trim($nombre);if($nombre===''||strlen($nombre)>150)throw new DomainException('Nombre inválido.');
+  if((int)$this->q("SELECT GET_LOCK(CONCAT(DATABASE(),':inventarios_jornada'),5)")->fetchColumn()!==1)throw new DomainException('Otro usuario está creando una jornada. Intenta de nuevo.');
+  try{$this->db->beginTransaction();$active=$this->q('SELECT id FROM inventarios_jornadas WHERE cerrado_en IS NULL ORDER BY id FOR UPDATE')->fetchAll(PDO::FETCH_COLUMN);if($active)throw new DomainException('Ya existe una jornada activa. Ambos deben usar la misma. Si hay varias, un administrador puede reunirlas.');
+   $this->q('INSERT INTO inventarios_jornadas(nombre,usuario_id,usuario_nombre) VALUES(?,?,?)',[$nombre,$u['id'],$u['nombre']]);$id=(int)$this->db->lastInsertId();foreach($this->live() as $r)$this->q('INSERT INTO inventarios_jornada_alcance VALUES(?,?,?,?,?,?,?,?)',[$id,$r['producto_id'],$r['codigo'],$r['descripcion'],$r['rack'],$r['nivel'],$r['zona'],$r['existencia']]);auditInventarios($this->db,$u,'Control','CREAR_JORNADA','inventario_jornada',$id,'Creó la jornada '.$nombre,null,['nombre'=>$nombre]);$this->db->commit();return $id;
+  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}finally{$this->q("SELECT RELEASE_LOCK(CONCAT(DATABASE(),':inventarios_jornada'))");}
+ }
+ public function fusionar(int $origen,int $destino,array $u): void {
+  if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Solo el administrador puede reunir jornadas.');if(!$origen||!$destino||$origen===$destino)throw new DomainException('Selecciona dos jornadas distintas.');
+  $this->db->beginTransaction();try{
+   $ids=[$origen,$destino];sort($ids);foreach($ids as $id){$j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Ambas jornadas deben estar activas.');}
+   // Refuse existing overlaps, including a whole level versus a zone. No data is silently discarded.
+   $conf=$this->q("SELECT a.id a,b.id b FROM inventarios_area a JOIN inventarios_area b ON a.almacen_id=b.almacen_id AND a.rack=b.rack AND a.nivel=b.nivel AND a.conteo=b.conteo AND (a.zona=0 OR b.zona=0 OR a.zona=b.zona) WHERE a.jornada_id=? AND b.jornada_id=? AND a.estado<>'CANCELADO' AND b.estado<>'CANCELADO' LIMIT 1 FOR UPDATE",[$origen,$destino])->fetch(PDO::FETCH_ASSOC);
+   if($conf)throw new DomainException('No se reunieron las jornadas: los conteos #'.$conf['a'].' y #'.$conf['b'].' se superponen. Revisa ambos antes de cancelar un duplicado.');
+   $busy=$this->q("SELECT d.id FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id IN (?,?) AND a.estado='EN_PROCESO' AND d.reserva_hasta>NOW() LIMIT 1 FOR UPDATE",[$origen,$destino])->fetchColumn();if($busy)throw new DomainException('Hay productos reservados. Pide a ambos usuarios guardar y liberar antes de reunir.');
+   $this->q('INSERT IGNORE INTO inventarios_jornada_alcance(jornada_id,producto_id,codigo,descripcion,rack,nivel,zona,existencia) SELECT ?,producto_id,codigo,descripcion,rack,nivel,zona,existencia FROM inventarios_jornada_alcance WHERE jornada_id=?',[$destino,$origen]);
+   $moved=$this->q('SELECT id FROM inventarios_area WHERE jornada_id=? ORDER BY id FOR UPDATE',[$origen])->fetchAll(PDO::FETCH_COLUMN);
+   $this->q('UPDATE inventarios_area SET jornada_id=?,version=version+1 WHERE jornada_id=?',[$destino,$origen]);
+   $this->q('UPDATE inventarios_jornadas SET cerrado_en=NOW(),fusionada_en_id=? WHERE id=?',[$destino,$origen]);
+   auditInventarios($this->db,$u,'Control','REUNIR_JORNADAS','inventario_jornada',$destino,'Reunió jornadas #'.$origen.' y #'.$destino,['origen'=>$origen],['destino'=>$destino,'conteos'=>$moved]);$this->db->commit();
+  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+ }
+ public function adminConteos(int $id,array $u): array {
+  $this->soloAdmin($u);return $this->q("SELECT a.id,a.rack,a.nivel,a.zona,a.conteo,a.estado,a.usuario_nombre,(SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id) total,(SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id AND d.fisico IS NOT NULL) capturados FROM inventarios_area a WHERE a.jornada_id=? ORDER BY a.rack,a.nivel,a.zona,a.conteo,a.id",[$id])->fetchAll(PDO::FETCH_ASSOC);
+ }
+ private function soloAdmin(array $u): void {if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Acción exclusiva del administrador.');}
+ public function administrar(string $accion,int $id,int $conteo,string $motivo,array $u): void {
+  $this->soloAdmin($u);$motivo=trim($motivo);if($motivo===''||strlen($motivo)>500)throw new DomainException('Indica un motivo de hasta 500 caracteres.');
+  $this->db->beginTransaction();try{
+   $j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Solo se administran jornadas activas.');
+   $counts=$this->q('SELECT id,estado FROM inventarios_area WHERE jornada_id=? ORDER BY id FOR UPDATE',[$id])->fetchAll(PDO::FETCH_ASSOC);
+   if($accion==='eliminar_jornada'){
+    if($counts)throw new DomainException('La jornada tiene conteos. Cancélala para conservar su historial.');
+    if($this->q('SELECT id FROM inventarios_jornadas WHERE fusionada_en_id=? LIMIT 1 FOR UPDATE',[$id])->fetchColumn())throw new DomainException('La jornada tiene referencias históricas. Cancélala.');
+    $this->q('DELETE FROM inventarios_jornada_alcance WHERE jornada_id=?',[$id]);$this->q('DELETE FROM inventarios_jornadas WHERE id=?',[$id]);
+   }elseif($accion==='cancelar_jornada'||$accion==='cancelar_duplicado'){
+    $target=null;foreach($counts as $c)if((int)$c['id']===$conteo)$target=$c;
+    if($accion==='cancelar_duplicado'&&(!$target||$target['estado']==='CANCELADO'))throw new DomainException('Conteo no válido.');
+    $busy=$this->q("SELECT d.id FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.estado='EN_PROCESO' AND d.reserva_hasta>NOW() LIMIT 1 FOR UPDATE",[$id])->fetchColumn();if($busy)throw new DomainException('Hay capturas reservadas. Pide a los trabajadores guardar y liberar antes de continuar.');
+    if($accion==='cancelar_jornada'){
+     $snapshot=$this->resumen($id);$snapshot['cancelada']=true;$snapshot['motivo_cancelacion']=$motivo;
+     $this->q('UPDATE inventarios_jornadas SET cerrado_en=NOW(),resumen_json=? WHERE id=?',[json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);
+     $ids=array_column(array_filter($counts,fn($c)=>$c['estado']==='EN_PROCESO'),'id');
+    }else{
+     if($this->q("SELECT id FROM inventarios_area WHERE padre_id=? AND estado<>'CANCELADO' LIMIT 1 FOR UPDATE",[$conteo])->fetchColumn())throw new DomainException('Este conteo tiene reconteos vinculados. Revisa primero esos registros.');$ids=[$conteo];
+    }
+    foreach($ids as $cid){$this->q("UPDATE inventarios_area SET estado='CANCELADO',version=version+1,actualizado_en=NOW() WHERE id=?",[$cid]);$this->q('UPDATE inventarios_area_detalle SET reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL WHERE inventario_id=?',[$cid]);$this->q('INSERT INTO inventarios_area_bitacora(inventario_id,usuario_id,usuario_nombre,accion,creado_en) VALUES(?,?,?,?,NOW())',[$cid,$u['id'],$u['nombre'],'CANCELAR_ADMIN']);}
+   }else throw new DomainException('Acción inválida.');
+   auditInventarios($this->db,$u,'Control',strtoupper($accion),'inventario_jornada',$id,'Administración de jornada #'.$id,['nombre'=>$j['nombre']],['motivo'=>$motivo,'conteo_id'=>$conteo,'accion'=>$accion]);$this->db->commit();
+  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+ }
+ public function renombrar(int $id,string $nombre,array $u): void {
+  $this->soloAdmin($u);$nombre=trim($nombre);if($nombre===''||strlen($nombre)>150)throw new DomainException('Nombre inválido.');$this->db->beginTransaction();try{$j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');$this->q('UPDATE inventarios_jornadas SET nombre=? WHERE id=?',[$nombre,$id]);auditInventarios($this->db,$u,'Control','RENOMBRAR_JORNADA','inventario_jornada',$id,'Renombró jornada',['nombre'=>$j['nombre']],['nombre'=>$nombre]);$this->db->commit();}catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+ }
+ public static function justificacionPermitida(array $p): bool {
+  return ($p['estado']??'')==='Diferencia de ubicación' && ($p['diferencia']??null)===0 && $p['total']>0 && $p['finalizados']===$p['total'] && !$p['revision'] && !empty($p['distribucion']);
+ }
+ public static function huellaJustificacion(array $p): string {
+  $rows=[];foreach($p['filas'] as $r){$rows[self::key($r)]=[(int)$r['sistema'], $r['fisico']===null?null:(int)$r['fisico'],(int)$r['conteo_id'],$r['contado_en'],$r['ronda']];}ksort($rows,SORT_STRING);
+  return hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR));
+ }
+ public static function motivosJustificacion(): array {return ['Mercancía colocada en otra ubicación','Salida registrada en ubicación incorrecta','Entrada registrada en ubicación incorrecta','Reubicación no registrada','Error de conteo anterior','Error de captura','Otro motivo comprobado'];}
+ public static function accionesJustificacion(): array {return ['Corregir distribución en sistema','Reubicar físicamente mercancía','Verificar nuevamente'];}
+ private function anexarJustificaciones(int $id,array $s): array {
+  $last=[];foreach($this->q('SELECT * FROM inventarios_justificaciones WHERE jornada_id=? ORDER BY id DESC',[$id])->fetchAll(PDO::FETCH_ASSOC) as $r){$pid=(int)$r['producto_id'];if(!isset($last[$pid]))$last[$pid]=$r;}
+  $stats=['obligatorias'=>0,'registradas'=>0,'autorizadas'=>0,'pendientes'=>0];
+  foreach($s['productos'] as &$p){$pid=(int)$p['filas'][0]['producto_id'];$p['producto_id']=$pid;$p['justificacion']=null;$p['justificacion_estado']='';$p['huella_justificacion']=self::huellaJustificacion($p);
+   if(!self::justificacionPermitida($p))continue;
+   $stats['obligatorias']++;$r=$last[$pid]??null;
+   if($r&&hash_equals($r['huella'],$p['huella_justificacion'])){$p['justificacion']=$r;$p['justificacion_estado']=$r['estado'];if($r['estado']!=='RECHAZADA')$stats['registradas']++;if($r['estado']==='AUTORIZADA')$stats['autorizadas']++;}
+   else{$p['justificacion_estado']=$r?'DESACTUALIZADA':'OBLIGATORIA';}
+   if($p['justificacion_estado']!=='AUTORIZADA')$stats['pendientes']++;
+  }unset($p);$s['justificaciones']=$stats;return $s;
+ }
+ public function gestionarJustificacion(int $id,int $pid,string $accion,array $post,array $u): void {
+  if(!(($u['rol']??'')==='ADMINISTRADOR'||(($u['rol']??'')==='INVENTARIOS'&&(int)($u['almacen_id']??0)===1)))throw new DomainException('Acceso denegado.');
+  if($accion!=='justificar')$this->soloAdmin($u);
+  $this->db->beginTransaction();try{$j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');
+   $s=$this->resumen($id);$p=null;foreach($s['productos'] as $v)if((int)$v['producto_id']===$pid){$p=$v;break;}
+   if(!$p||!self::justificacionPermitida($p))throw new DomainException('Solo se justifican diferencias de ubicación con total general igual, conteo completo y sin revisión pendiente.');
+   $huella=(string)($post['huella']??'');if(!hash_equals($p['huella_justificacion'],$huella))throw new DomainException('Las cantidades cambiaron. Actualiza y vuelve a verificar.');
+   $old=$p['justificacion'];
+   if($accion==='justificar'){
+    if($old&&in_array($old['estado'],['PENDIENTE','AUTORIZADA'],true))throw new DomainException('Ya existe una justificación vigente.');
+    $motivo=(string)($post['motivo']??'');$exp=trim((string)($post['explicacion']??''));$propuesta=(string)($post['propuesta']??'');
+    if(!in_array($motivo,self::motivosJustificacion(),true)||!in_array($propuesta,self::accionesJustificacion(),true)||strlen($exp)<10||strlen($exp)>4000||($post['verificado']??'')!=='1')throw new DomainException('Selecciona motivo y acción, explica la diferencia (10 a 4000 bytes) y confirma la verificación.');
+    $this->q('INSERT INTO inventarios_justificaciones(jornada_id,producto_id,huella,evidencia_json,motivo,explicacion,accion_propuesta,usuario_id,usuario_nombre) VALUES(?,?,?,?,?,?,?,?,?)',[$id,$pid,$huella,json_encode($p['filas'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$motivo,$exp,$propuesta,$u['id'],$u['nombre']]);$rid=(int)$this->db->lastInsertId();$after=['estado'=>'PENDIENTE','motivo'=>$motivo,'explicacion'=>$exp,'accion_propuesta'=>$propuesta];
+   }elseif(in_array($accion,['autorizar_justificacion','rechazar_justificacion'],true)){
+    if(!$old||$old['estado']!=='PENDIENTE'||(int)($post['justificacion_id']??0)!==(int)$old['id'])throw new DomainException('No hay una justificación pendiente vigente.');
+    $nota=trim((string)($post['revision_nota']??''));if(strlen($nota)>2000||($accion==='rechazar_justificacion'&&$nota===''))throw new DomainException('Indica el motivo de rechazo (máximo 2000 bytes).');
+    $estado=$accion==='autorizar_justificacion'?'AUTORIZADA':'RECHAZADA';$rid=(int)$old['id'];$this->q('UPDATE inventarios_justificaciones SET estado=?,revisor_id=?,revisor_nombre=?,revision_nota=?,revisado_en=NOW() WHERE id=?',[$estado,$u['id'],$u['nombre'],$nota,$rid]);$after=['estado'=>$estado,'revision_nota'=>$nota];
+   }else throw new DomainException('Acción inválida.');
+   auditInventarios($this->db,$u,'Control',strtoupper($accion),'inventario_justificacion',$rid,'Justificación de distribución: '.$p['codigo'],$old?['estado'=>$old['estado']]:null,$after,['jornada_id'=>$id,'producto_id'=>$pid,'huella'=>$huella]);$this->db->commit();
+  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+ }
+ public function resumen($id){$j=$this->jornada($id);if($j['fusionada_en_id'])throw new DomainException('Jornada reunida en #'.$j['fusionada_en_id'].'. Consulta la jornada de destino.');if($j['cerrado_en'])return json_decode($j['resumen_json'],true,512,JSON_THROW_ON_ERROR);
+  $live=$this->live();$scope=[];foreach($this->q('SELECT * FROM inventarios_jornada_alcance WHERE jornada_id=?',[$id])->fetchAll(PDO::FETCH_ASSOC) as $r)$scope[self::key($r)]=$r;
+  // Incluye nuevas ubicaciones y productos detectados durante la jornada.
+  foreach($live as $k=>$r)$scope[$k]=$r;
+  $counts=$this->q("SELECT d.*,a.estado,a.conteo,a.id conteo_id,a.creado_en FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO' ORDER BY a.conteo DESC,a.id DESC",[$id])->fetchAll(PDO::FETCH_ASSOC);
+  $chosen=[];$seen=[];$duplicates=[];foreach($counts as $r){$k=self::key($r);$round=$k.':'.$r['conteo'];if(isset($seen[$round]))$duplicates[$k]=true;$seen[$round]=true;if(!isset($chosen[$k]))$chosen[$k]=$r;if(!isset($scope[$k]))$scope[$k]=$r;}
+  // Los movimientos sin ubicación fiable se consideran pendientes de revisión, no se ajustan automáticamente.
+  $firstCount=$this->q('SELECT MIN(creado_en) FROM inventarios_area WHERE jornada_id=? AND estado<>\'CANCELADO\'',[$id])->fetchColumn();$inicio=$firstCount?min($firstCount,$j['creado_en']):$j['creado_en'];
+  $moves=[];foreach($this->q("SELECT d.producto_id,d.ubicacion,m.created_at,m.fecha_cancelacion,m.folio,m.tipo_movimiento FROM movimiento_detalle d JOIN movimientos m ON m.id=d.movimiento_id WHERE m.almacen_id=1 AND (m.created_at>=? OR m.fecha_cancelacion>=?)",[$inicio,$inicio])->fetchAll(PDO::FETCH_ASSOC) as $m)$moves[$m['producto_id']][]=$m;
+  $rows=[];$products=[];$racks=[];$capt=0;$final=0;$review=0;
+  foreach($scope as $k=>$r){$c=$chosen[$k]??null;$l=$live[$k]??null;$system=(int)($l['existencia']??0);$physical=$c&&$c['fisico']!==null?(int)$c['fisico']:null;$counted=$physical!==null;$done=$counted&&$c['estado']==='FINALIZADO';$reason='';
+   if(!$r['rack'])$reason='Sin ubicación válida';elseif($counted){$t=$c['contado_en']??null;if(!$t)$reason='Sin hora individual de captura';elseif(!$l||($l['updated_at']??'')>=$t||$system!==(int)$c['existencia'])$reason='Existencia modificada o ubicación retirada: verificar';foreach($moves[$r['producto_id']]??[] as $m){if(max($m['created_at']??'',$m['fecha_cancelacion']??'')>=$t && $t){$reason='Movimiento posterior o simultáneo: verificar';break;}}}
+   if(isset($duplicates[$k])){$reason='Conteos duplicados en la misma ronda: revisar';$done=false;}
+   $row=['producto_id'=>(int)$r['producto_id'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'sistema'=>$system,'fisico'=>$physical,'diferencia'=>$counted?$physical-$system:null,'finalizado'=>$done,'revision'=>$reason,'conteo_id'=>$c['conteo_id']??null,'contado_en'=>$c['contado_en']??null,'capturado_por'=>$c['capturado_por']??null,'ronda'=>$c['conteo']??null];$rows[]=$row;
+   $capt+=(int)$counted;$final+=(int)$done;$review+=(int)($reason!=='');$pid=$row['producto_id'];if(!isset($products[$pid]))$products[$pid]=['codigo'=>$row['codigo'],'descripcion'=>$row['descripcion'],'sistema'=>0,'fisico'=>0,'total'=>0,'capturados'=>0,'finalizados'=>0,'revision'=>0,'distribucion'=>false,'filas'=>[]];$p=&$products[$pid];$p['sistema']+=$system;$p['fisico']+=$physical??0;$p['total']++;$p['capturados']+=(int)$counted;$p['finalizados']+=(int)$done;$p['revision']+=(int)($reason!=='');$p['distribucion']=$p['distribucion']||($counted&&$physical!==$system);$p['filas'][]=$row;unset($p);
+   foreach(['total'=>1,'capturados'=>(int)$counted,'finalizados'=>(int)$done] as $f=>$v){$a=$row['rack'];$b=$row['nivel'];$z=$row['zona'];$racks[$a][$b][$z][$f]=($racks[$a][$b][$z][$f]??0)+$v;}
+  }
+  $states=['Cuadrado'=>0,'Diferencia de ubicación'=>0,'Faltante general'=>0,'Sobrante general'=>0,'Pendiente'=>0];foreach($products as &$p){$p['estado']='Pendiente';$p['diferencia']=null;if($p['finalizados']===$p['total']&&!$p['revision']){$d=$p['fisico']-$p['sistema'];$p['diferencia']=$d;$p['estado']=$d<0?'Faltante general':($d>0?'Sobrante general':($p['distribucion']?'Diferencia de ubicación':'Cuadrado'));}$states[$p['estado']]++;}unset($p);ksort($racks);return $this->anexarJustificaciones((int)$id,['total'=>count($rows),'capturados'=>$capt,'finalizados'=>$final,'revision'=>$review,'productos'=>array_values($products),'estados'=>$states,'racks'=>$racks,'fecha'=>$this->q('SELECT NOW()')->fetchColumn()]);
+ }
+ public function cerrar($id,array $u){$this->db->beginTransaction();try{$j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');$s=$this->resumen($id);if(!$s['total']||$s['finalizados']!==$s['total']||$s['revision'])throw new DomainException('Hay ubicaciones pendientes o movimientos por verificar.');if(!empty($s['justificaciones']['pendientes']))throw new DomainException('Hay diferencias de ubicación sin justificación autorizada.');$this->q('UPDATE inventarios_jornadas SET cerrado_en=NOW(),resumen_json=? WHERE id=?',[json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);auditInventarios($this->db,$u,'Control','CERRAR_JORNADA','inventario_jornada',$id,'Cerró la jornada '.$j['nombre'],['estado'=>'ABIERTA'],['estado'=>'CERRADA','total'=>$s['total'],'finalizados'=>$s['finalizados']]);$this->db->commit();}catch(Throwable $e){$this->db->rollBack();throw $e;}}
+}

@@ -64,6 +64,7 @@ class UsuarioController
             'CONSULTA',
             'GERENTE',
             'JEFE_ALMACEN',
+        'INVENTARIOS',
         ];
 
         if ($nombre === '' || $usuario === '' || $correo === '' || $password === '') {
@@ -80,6 +81,7 @@ class UsuarioController
             ];
         }
 
+        if ($rol === 'INVENTARIOS') { $almacenId = 1; }
         if ($rol !== 'ADMINISTRADOR' && empty($almacenId)) {
             return [
                 'success' => false,
@@ -242,6 +244,7 @@ class UsuarioController
         'CONSULTA',
         'GERENTE',
         'JEFE_ALMACEN',
+        'INVENTARIOS',
     ];
 
     if ($id <= 0 || $nombre === '' || $usuario === '' || $correo === '') {
@@ -258,7 +261,8 @@ class UsuarioController
         ];
     }
 
-    if ($rol !== 'ADMINISTRADOR' && empty($almacenId)) {
+    if ($rol === 'INVENTARIOS') { $almacenId = 1; }
+        if ($rol !== 'ADMINISTRADOR' && empty($almacenId)) {
         return [
             'success' => false,
             'message' => 'Debes asignar un almacén al usuario.'
