@@ -471,12 +471,20 @@ function esInventarios(?array $usuario = null): bool
     return strtoupper(trim((string) ($usuario['rol'] ?? ''))) === 'INVENTARIOS';
 }
 
+function puedeAccederAreaInventarios(?array $usuario = null): bool
+{
+    $usuario = $usuario ?? currentUser();
+    return strtoupper(trim((string) ($usuario['rol'] ?? ''))) === 'ADMINISTRADOR'
+        || (esInventarios($usuario) && (int) ($usuario['almacen_id'] ?? 0) === 1);
+}
+
 function verificarAccesoInventarios(): void
 {
     if (!esInventarios()) return;
     $archivo = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
     if (in_array($archivo, ['existencias.php', 'inventarios_fisico.php', 'inventarios_virtual.php', 'inventarios_control.php', 'session_keepalive.php', 'logout.php'], true)) return;
     http_response_code(403);
+    auditLog(['modulo'=>auditModuleForScript($archivo),'accion'=>'ACCESO_DENEGADO','descripcion'=>'El perfil INVENTARIOS intentó acceder a un módulo no autorizado.','metadata'=>['archivo'=>$archivo]]);
     echo 'Acceso denegado: perfil exclusivo de Inventarios.';
     exit;
 }

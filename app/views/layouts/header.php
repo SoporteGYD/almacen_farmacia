@@ -441,6 +441,13 @@ $puedeRecibirTickets =
                 <?php if ($puedeVerInventarios): ?><a href="inventario_fisico.php">Inventario Físico</a><?php endif; ?>
                 <?php if ($puedeVerInventarioVirtual): ?><a href="inventario_virtual.php">Inventario Virtual</a><a href="inventario_virtual_historial.php">Historial Virtual</a><?php endif; ?>
             </div></details><?php endif; ?>
+            <?php if ($esAdmin): ?>
+            <details class="gd-group"><summary>Área de Inventarios</summary><div class="gd-dropdown">
+                <a href="inventarios_fisico.php">Inventario Físico (Área)</a>
+                <a href="inventarios_virtual.php">Inventario Virtual (Área)</a>
+                <a href="inventarios_control.php">Control de Inventarios</a>
+                <a href="inventarios_control.php#reportes">Reportes de Inventarios</a>
+            </div></details><?php endif; ?>
             <?php if ((!$esGerente && !$esConsulta && !$esJefeAlmacen) || $esAdmin): ?>
             <details class="gd-group"><summary>Reportes e historiales</summary><div class="gd-dropdown">
                 <?php if (!$esGerente && !$esConsulta && !$esJefeAlmacen): ?>

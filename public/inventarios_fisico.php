@@ -3,7 +3,7 @@ require_once __DIR__ . '/../app/helpers/auth.php';
 require_once __DIR__ . '/../app/helpers/utils.php';
 require_once __DIR__ . '/../app/controllers/InventariosAreaController.php';
 requireLogin();
-if (!esInventarios()) { http_response_code(403); exit('Acceso exclusivo de Inventarios.'); }
+if (!puedeAccederAreaInventarios()) { http_response_code(403); exit('Acceso exclusivo de Inventarios.'); }
 function numeroFiltro(string $nombre, int $min, int $max): int {
     $valor = filter_input(INPUT_GET, $nombre, FILTER_VALIDATE_INT, ['options'=>['min_range'=>$min,'max_range'=>$max]]);
     return $valor === false || $valor === null ? 0 : $valor;

@@ -138,12 +138,12 @@ function auditUserSnapshot(?array $override = null): array
  * modulo, accion, entidad, registro_id, descripcion, anteriores, nuevos,
  * metadata y usuario.
  */
-function auditLog(array $event): bool
+function auditLog(array $event, ?PDO $transactionConnection = null): bool
 {
     static $connection = null;
 
     try {
-        if (!$connection instanceof PDO) {
+        if ($transactionConnection === null && !$connection instanceof PDO) {
             $database = new Database();
             $connection = $database->connect();
         }
@@ -208,7 +208,7 @@ function auditLog(array $event): bool
             )
         ";
 
-        $stmt = $connection->prepare($sql);
+        $stmt = ($transactionConnection ?? $connection)->prepare($sql);
 
         return $stmt->execute([
             ':usuario_id' => $user['id'],
@@ -432,6 +432,9 @@ function auditModuleForScript(string $script): string
         'devoluciones.php' => 'Devoluciones',
         'kardex.php' => 'Kardex',
         'reportes.php' => 'Reportes',
+        'inventarios_fisico.php' => 'Área de Inventarios - Físico',
+        'inventarios_virtual.php' => 'Área de Inventarios - Virtual',
+        'inventarios_control.php' => 'Área de Inventarios - Control',
         'inventario_fisico.php' => 'Inventario físico',
         'inventario_virtual.php' => 'Inventario virtual',
         'inventario_virtual_historial.php' => 'Historial de inventario virtual',
