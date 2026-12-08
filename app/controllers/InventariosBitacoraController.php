@@ -43,13 +43,18 @@ class InventariosBitacoraController {
             $this->db->commit();return $this->estadoColaborativo($id,$token)+['seleccionado'=>$detalle];
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
-    public function all(): array { return $this->run('SELECT a.*, (SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id) total, (SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id AND d.fisico IS NOT NULL) capturados,(SELECT GROUP_CONCAT(DISTINCT d.capturado_por) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id AND d.fisico IS NOT NULL) participantes FROM inventarios_area a WHERE almacen_id=1 ORDER BY creado_en DESC,id DESC')->fetchAll(PDO::FETCH_ASSOC); }
+    public function all(): array { return $this->run('SELECT a.*, EXISTS(SELECT 1 FROM inventarios_area_bitacora b WHERE b.inventario_id=a.id AND b.accion=\'REUNIDO_NIVEL\') reunido_nivel, (SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id) total, (SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id AND d.fisico IS NOT NULL) capturados,(SELECT GROUP_CONCAT(DISTINCT d.capturado_por) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id AND d.fisico IS NOT NULL) participantes FROM inventarios_area a WHERE almacen_id=1 ORDER BY creado_en DESC,id DESC')->fetchAll(PDO::FETCH_ASSOC); }
     public function create(int $rack,int $nivel,int $zona,int $conteo,string $stock,array $u,int $padre=0,int $jornada=0): int {
         $this->db->beginTransaction(); try {
             if(!$jornada)throw new DomainException('Selecciona una jornada activa.'); $j=(new InventariosControlController($this->db))->jornada($jornada,true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');
-            // Serializado por el bloqueo de jornada: no duplicar un mismo alcance y ronda.
-            $over=$this->run("SELECT id,zona,stock,estado FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND rack=? AND nivel=? AND conteo=? AND estado<>'CANCELADO' AND (zona=0 OR ?=0 OR zona=?) ORDER BY id",[$jornada,$rack,$nivel,$conteo,$zona,$zona])->fetchAll(PDO::FETCH_ASSOC);
-            if($over){foreach($over as $existing){if(((int)$existing['zona']===$zona || ((int)$existing['zona']===0 && $zona>0)) && ($existing['stock']===$stock || $existing['stock']==='todos')){ $this->db->commit();return (int)$existing['id']; }}throw new DomainException('Hay un conteo de zona que se superpone (#'.$over[0]['id'].'). Continúa desde la bitácora o selecciona una zona que no esté cubierta.');}
+            // El alcance virtual es siempre rack/nivel completo, por jornada y ronda.
+            $zona=0;$stock='todos';
+            $over=$this->run("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND rack=? AND nivel=? AND conteo=? AND estado<>'CANCELADO' ORDER BY zona,id FOR UPDATE",[$jornada,$rack,$nivel,$conteo])->fetchAll(PDO::FETCH_ASSOC);
+            if($over){
+                if(count($over)===1&&(int)$over[0]['zona']===0&&$over[0]['stock']==='todos'){$this->db->commit();return (int)$over[0]['id'];}
+                if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Hay conteos anteriores por zona. El administrador debe abrir este rack y nivel una vez para reunirlos sin perder capturas.');
+                $id=$this->reunirNivel($over,$u,$padre);$this->db->commit();return $id;
+            }
             if((int)$this->run('SELECT COUNT(*) FROM inventarios_jornadas WHERE cerrado_en IS NULL')->fetchColumn()>1)throw new DomainException('Hay varias jornadas activas. Pide al administrador reunirlas antes de abrir un conteo nuevo. Puedes continuar los existentes.');
             if($padre){$p=$this->get($padre,true);if((int)$p['jornada_id']!==$jornada)throw new DomainException('El conteo vinculado pertenece a otra jornada.');if($conteo<=1 || (int)$p['conteo']!==1 || $p['estado']!=='FINALIZADO' || (int)$p['rack']!==$rack || (int)$p['nivel']!==$nivel || (int)$p['zona']!==$zona) throw new DomainException('El primer conteo vinculado debe estar finalizado y tener la misma ubicación.');}
             $rows=(new InventariosAreaController($this->db))->productos($rack,$nivel,$zona,$stock);
@@ -57,6 +62,26 @@ class InventariosBitacoraController {
             foreach($rows as $r) $this->run('INSERT INTO inventarios_area_detalle (inventario_id,producto_id,codigo,descripcion,rack,nivel,zona,existencia) VALUES (?,?,?,?,?,?,?,?)',[$id,$r['id'],$r['codigo'],$r['descripcion'],$r['rack'],$r['nivel'],$r['zona'],$r['existencia']]);
             $this->log($id,$u,'CREADO');auditInventarios($this->db,$u,'Virtual','CREAR_CONTEO','inventario_area',$id,'Creó el conteo #'.$id,null,['rack'=>$rack,'nivel'=>$nivel,'zona'=>$zona,'conteo'=>$conteo,'jornada_id'=>$jornada,'productos'=>count($rows)]);$this->db->commit();return $id;
         } catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
+    // Reutiliza el folio principal y los IDs de detalle. No suma capturas ni borra filas.
+    private function reunirNivel(array $heads,array $u,int $padre): int {
+        $base=$heads[0];$id=(int)$base['id'];$ids=array_map(fn($h)=>(int)$h['id'],$heads);$marks=implode(',',array_fill(0,count($ids),'?'));
+        foreach($heads as $h){if($h['estado']!=='EN_PROCESO'||$h['padre_id']!==null||($padre!==0))throw new DomainException('Hay conteos finalizados o vinculados. Se requiere revisión manual; no se modificó nada.');}
+        if($this->run("SELECT id FROM inventarios_area WHERE padre_id IN ($marks) LIMIT 1 FOR UPDATE",$ids)->fetchColumn())throw new DomainException('Existen reconteos vinculados. No se pueden reunir automáticamente.');
+        $rows=$this->run("SELECT *,IF(reserva_hasta>NOW(),1,0) vigente FROM inventarios_area_detalle WHERE inventario_id IN ($marks) ORDER BY id FOR UPDATE",$ids)->fetchAll(PDO::FETCH_ASSOC);
+        $seen=[];foreach($rows as $r){if($r['vigente'])throw new DomainException('Hay productos reservados. Guarda y libera las capturas antes de reunir.');if((int)$r['rack']!==(int)$base['rack']||(int)$r['nivel']!==(int)$base['nivel'])throw new DomainException('Ubicación incompatible; revisión manual requerida.');$k=$r['producto_id'].':'.$r['zona'];if(isset($seen[$k]))throw new DomainException('Hay productos duplicados entre conteos. No se modificó nada.');$seen[$k]=true;}
+        foreach($heads as $h){$old=(int)$h['id'];if($old===$id)continue;
+            $this->run('UPDATE inventarios_area_detalle SET inventario_id=?,revision_fila=revision_fila+1,reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL WHERE inventario_id=?',[$id,$old]);
+            $this->run('UPDATE inventarios_pendientes_localizacion SET inventario_id=? WHERE inventario_id=?',[$id,$old]);
+            $this->run("UPDATE inventarios_area SET estado='CANCELADO',version=version+1,actualizado_en=NOW() WHERE id=?",[$old]);
+            $this->log($old,$u,'REUNIDO_NIVEL');
+            auditInventarios($this->db,$u,'Virtual','REUNIR_NIVEL','inventario_area',$old,'Conteo por zona integrado al nivel #'.$id,['conteo'=>$h],['destino'=>$id],['detalle_ids'=>array_values(array_map(fn($r)=>(int)$r['id'],array_filter($rows,fn($r)=>(int)$r['inventario_id']===$old)))]);
+        }
+        $this->run("UPDATE inventarios_area SET zona=0,stock='todos',version=version+1,actualizado_en=NOW() WHERE id=?",[$id]);
+        $base=$this->get($id,true);
+        foreach($this->ubicacionesActuales($base) as $r){$k=$r['id'].':'.$r['zona'];if(!isset($seen[$k])){$this->insertarUbicacion($base,$r,(int)$r['existencia'],0,$u);$seen[$k]=true;}}
+        $this->log($id,$u,'AMPLIAR_NIVEL');auditInventarios($this->db,$u,'Virtual','AMPLIAR_NIVEL','inventario_area',$id,'Consolidó el conteo de nivel completo', ['conteos'=>$ids],['zona'=>0,'filas'=>count($seen)]);
+        return $id;
     }
     public function reiniciarFila(int $id,int $detalle,int $revision,array $u,string $token,string $motivo): array {
         if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Solo el administrador puede reiniciar una captura.');
@@ -204,8 +229,8 @@ class InventariosBitacoraController {
             $current=(int)($live[$sk]['existencia']??0);$stock=(int)($live[$dk]['existencia']??0);
             $moves=InventariosMovimientos::load($this->db,[$source]);$a=InventariosMovimientos::calculate($source,$current,$moves[$pid]??[],(string)($live[$sk]['updated_at']??''));
             if($a['revision']!==''||$a['diferencia']===null||$a['diferencia']>=0)throw new DomainException('El origen ya no tiene un faltante comparable. Actualiza y reverifica primero.');
-            $heads=$this->run("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND conteo=? AND rack=? AND nivel=? AND (zona=0 OR zona=?) AND estado<>'CANCELADO' ORDER BY id FOR UPDATE",[$journey,$round,$rack,$nivel,$zona])->fetchAll(PDO::FETCH_ASSOC);
-            if(count($heads)>1)throw new DomainException('Hay conteos superpuestos en destino. Solicita revisión al administrador.');
+            $heads=$this->run("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND conteo=? AND rack=? AND nivel=? AND estado<>'CANCELADO' ORDER BY id FOR UPDATE",[$journey,$round,$rack,$nivel])->fetchAll(PDO::FETCH_ASSOC);
+            if(count($heads)>1||($heads&&(int)$heads[0]['zona']!==0))throw new DomainException('El destino tiene conteos antiguos por zona. Pide al administrador abrir el rack y nivel completo para reunirlos antes de localizar.');
             $dest=$heads[0]??null;
             $target=$this->run("SELECT d.*,a.estado,IF(d.reserva_hasta>NOW(),1,0) vigente FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.conteo=? AND a.estado<>'CANCELADO' AND d.producto_id=? AND d.rack=? AND d.nivel=? AND d.zona=? FOR UPDATE",[$journey,$round,$pid,$rack,$nivel,$zona])->fetchAll(PDO::FETCH_ASSOC);
             if(count($target)>1)throw new DomainException('Hay renglones duplicados en destino. Solicita revisión al administrador.');
@@ -219,11 +244,11 @@ class InventariosBitacoraController {
             if($block!=='')throw new DomainException($block);
             if(!preg_match('/^\d{1,10}$/D',$cantidad)||(int)$cantidad<=0)throw new DomainException('Indica la cantidad física total encontrada.');
             if(!$dest){
-                // Create only the actual zone, including its complete catalogue, never a partial whole-level count.
-                $this->run('INSERT INTO inventarios_area (rack,nivel,zona,conteo,stock,usuario_id,usuario_nombre,jornada_id,creado_en,actualizado_en) VALUES (?,?,?,?,?,?,?,?,NOW(),NOW())',[$rack,$nivel,$zona,$round,'todos',$u['id'],$u['nombre'],$journey]);
+                // Preparar el nivel completo; la zona pertenece únicamente al detalle.
+                $this->run('INSERT INTO inventarios_area (rack,nivel,zona,conteo,stock,usuario_id,usuario_nombre,jornada_id,creado_en,actualizado_en) VALUES (?,?,?,?,?,?,?,?,NOW(),NOW())',[$rack,$nivel,0,$round,'todos',$u['id'],$u['nombre'],$journey]);
                 $dest=$this->get((int)$this->db->lastInsertId(),true);$destId=(int)$dest['id'];
                 foreach($this->ubicacionesActuales($dest) as $row)$this->insertarUbicacion($dest,$row,(int)$row['existencia'],0,$u);
-                $this->log($destId,$u,'CREADO');auditInventarios($this->db,$u,'Virtual','CREAR_CONTEO','inventario_area',$destId,'Conteo de ubicación real desde Localizar diferencia',null,['jornada_id'=>$journey,'rack'=>$rack,'nivel'=>$nivel,'zona'=>$zona,'conteo'=>$round]);
+                $this->log($destId,$u,'CREADO');auditInventarios($this->db,$u,'Virtual','CREAR_CONTEO','inventario_area',$destId,'Conteo de nivel completo desde Localizar diferencia',null,['jornada_id'=>$journey,'rack'=>$rack,'nivel'=>$nivel,'zona'=>0,'conteo'=>$round]);
             }
             $destId=(int)$dest['id'];
             $targetId=(int)$this->run('SELECT id FROM inventarios_area_detalle WHERE inventario_id=? AND producto_id=? AND zona=? FOR UPDATE',[$destId,$pid,$zona])->fetchColumn();

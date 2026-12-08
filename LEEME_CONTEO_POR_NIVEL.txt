@@ -1,0 +1,9 @@
+Corrección: alcance virtual por rack y nivel completo.
+Base: actualizacion_pendientes_localizacion_inventarios.zip.
+No requiere SQL nuevo. Requiere todas las migraciones previas, incluida inventarios_pendientes.sql.
+Respaldar código y BD. Probar primero con copia de producción. Guardar y liberar reservas; cerrar pantallas de los dos operadores.
+Como ADMINISTRADOR, abrir Nuevo conteo, misma jornada, Rack 1, Nivel 2, primer conteo. Si #2 y #3 siguen abiertos, sin reservas, sin duplicados y sin reconteos vinculados, se conserva #2, se trasladan los detalles de #3 con sus IDs y capturas, se añaden las ubicaciones del nivel restantes. #3 queda cancelado internamente e identificado como integrado en bitácora. No se elimina el encabezado ni su auditoría. Los reportes impresos anteriores deben conservarse aparte. No se suman cantidades de filas duplicadas; si se detectan se cancela toda la operación. La operación queda auditada y bajo bloqueo de jornada.
+Abrir nuevamente el mismo nivel debe reutilizar el folio. Localizar desde un modal reutiliza el nivel completo; si no existe, lo prepara con todos los renglones de sistema y guarda solo la captura del producto encontrado. Si el destino tiene conteos antiguos por zona, un administrador debe reunirlos primero desde Nuevo conteo. Conteos finalizados o vinculados requieren revisión manual.
+El filtro de zona y de stock se retira únicamente del formulario de creación virtual (todos los productos). El inventario físico no cambia. No se modifican existencias reales.
+Pruebas requeridas: migración de #2/#3 en BD de prueba; conservar ambas capturas y responsables; abrir nuevamente nivel; localización dentro del mismo nivel y en otro nivel; intentar duplicar; comprobar auditoría y reportes; dos celulares; verificar dependencias PHP.
+Validación realizada: php -l de ambos archivos. No se ejecutó contra MySQL de producción.
