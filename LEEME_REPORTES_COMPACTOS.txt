@@ -1,0 +1,9 @@
+REPORTES COMPACTOS A4 — Área de Inventarios
+Base: actualización_integracion_conteos_inventarios y corrección_impresion_conteo_guardado_v2; reporte colaborativo de correccion_reportes_diferencias_conciliadas.
+Archivos: public/inventarios_virtual.php, app/helpers/inventarios_reporte_diferencias.php, app/views/inventarios/reporte_colaborativo.php.
+No requiere SQL. No cambia cantidades, permisos, movimientos, ni estados de conteos. Mantiene la lógica de diferencias anterior.
+Impresión de conteo guardado: A4 vertical; Control de Inventarios: A4 horizontal. Paginación natural por altura, encabezados de tabla repetidos, firmas una sola vez al final. Se conserva sección de pendientes. Ubicación compacta R/N/Z. Numeración automática en navegadores compatibles; en otros activar numeración del navegador si es necesaria.
+La cantidad de páginas depende de la longitud de los productos y las observaciones. Una página adicional para firmas puede ser necesaria si no caben juntas.
+Antes de extraer: guardar avances, revisar git status, respaldar archivos. Probar en XAMPP antes de publicar. En Chrome seleccionar A4, escala 100%, orientación correspondiente y desactivar encabezados y pies de página del navegador si ya se muestra la numeración del documento.
+Pruebas: sintaxis PHP y 8 pruebas anteriores de observaciones. Render aislado con WeasyPrint de 55 filas de ejemplo: 2 páginas, 55 filas y una sección de firmas. Chromium no completó la impresión en el entorno de pruebas, por lo que falta verificar la impresión real en Chrome, con los datos de producción y observaciones extensas.
+Si existen cambios posteriores al último paquete, integrar los cambios de impresión sin sobreescribirlos.
