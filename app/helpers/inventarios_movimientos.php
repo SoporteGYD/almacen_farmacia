@@ -1,0 +1,54 @@
+<?php
+/** Read-only reconciliation of posted warehouse movements. Never changes warehouse stock. */
+final class InventariosMovimientos {
+    public static function location($value): ?string {
+        if (!preg_match('/^R(\d+)N(\d+)Z(\d+)(?:\s*-\s*.+)?$/i', trim((string)$value), $m)) return null;
+        return (int)$m[1].':'.(int)$m[2].':'.(int)$m[3];
+    }
+    public static function load(PDO $db, array $rows): array {
+        $ids=[]; $start=null;
+        foreach($rows as $r) if($r['fisico']!==null && !empty($r['contado_en'])) { $ids[(int)$r['producto_id']]=true; $start=$start===null?$r['contado_en']:min($start,$r['contado_en']); }
+        if(!$ids)return [];
+        $out=[];
+        foreach(array_chunk(array_keys($ids),400) as $chunk){
+            $in=implode(',',array_fill(0,count($chunk),'?'));
+            $q=$db->prepare("SELECT d.id detalle_id,d.producto_id,d.ubicacion,d.cantidad,m.id movimiento_id,m.folio,m.tipo_movimiento,m.tipo_operacion,m.created_at,m.fecha_cancelacion,m.cancelado,m.usuario_id FROM movimiento_detalle d JOIN movimientos m ON m.id=d.movimiento_id WHERE m.almacen_id=1 AND d.producto_id IN ($in) AND (m.created_at>=? OR m.fecha_cancelacion>=?) ORDER BY m.created_at,m.id,d.id");
+            $q->execute(array_merge($chunk,[$start,$start]));
+            foreach($q->fetchAll(PDO::FETCH_ASSOC) as $m)$out[(int)$m['producto_id']][]=$m;
+        }return $out;
+    }
+    public static function calculate(array $r,int $stock,array $moves,string $updated=''): array {
+        $physical=$r['fisico']===null?null:(int)$r['fisico'];$t=$r['contado_en']??null;
+        $result=['fisico_conciliado'=>$physical,'diferencia'=>$physical===null?null:$physical-$stock,'revision'=>'','movimientos'=>[],'neto'=>0];
+        if($physical===null)return $result;
+        if(!$t){$result['revision']='Sin hora individual de captura';$result['diferencia']=null;return $result;}
+        $location=(int)$r['rack'].':'.(int)$r['nivel'].':'.(int)$r['zona'];$net=0;$uncertain=false;$last='';
+        foreach($moves as $m){
+            $when=(string)$m['created_at'];$cancel=(string)($m['fecha_cancelacion']??'');
+            if(max($when,$cancel)<$t)continue;
+            $loc=self::location($m['ubicacion']);if($loc!==null&&$loc!==$location)continue;
+            $kind=$m['tipo_movimiento'];$qty=(int)$m['cantidad'];
+            $valid=$loc!==null&&$when>$t&&empty($m['cancelado'])&&$cancel===''&&$qty>0&&in_array($kind,['ENTRADA','SALIDA'],true)&&!in_array(strtoupper((string)($m['tipo_operacion']??'')),['AJUSTE','TRASPASO','MERMA','DEVOLUCION'],true);
+            $delta=$valid?($kind==='SALIDA'?-$qty:$qty):null;
+            $result['movimientos'][]=['fecha'=>$when,'tipo'=>$kind,'cantidad'=>$qty,'folio'=>$m['folio'],'ubicacion'=>$m['ubicacion'],'delta'=>$delta,'cancelado'=>(int)$m['cancelado'],'fecha_cancelacion'=>$cancel,'usuario_id'=>(int)$m['usuario_id']];
+            if(!$valid){$uncertain=true;continue;}$net+=$delta;$last=max($last,$when);
+        }
+        $result['neto']=$net;$baseline=$r['existencia_al_contar']??null;
+        if($uncertain)$result['revision']='Movimiento ambiguo, simultáneo o cancelado: reverificar';
+        elseif($baseline===null){if($result['movimientos']||!empty($r['reverificar'])||$stock!==(int)$r['existencia']||($updated!==''&&$updated>=$t))$result['revision']='Captura anterior sin referencia verificable: reverificar';}
+        elseif((int)$baseline+$net!==$stock||$physical+$net<0)$result['revision']='Los movimientos no explican completamente el cambio: reverificar';
+        elseif($updated!==''&&$updated>max($t,$last))$result['revision']='Ubicación modificada después del último movimiento: reverificar';
+        if($result['revision']!==''){$result['fisico_conciliado']=null;$result['diferencia']=null;}else{$result['fisico_conciliado']=$physical+$net;$result['diferencia']=$physical+$net-$stock;}
+        return $result;
+    }
+    public static function saved(array $r): array {
+        $data=json_decode((string)($r['movimientos_conciliados_json']??''),true);
+        if(is_array($data)&&array_key_exists('diferencia',$data))return $data;
+        $physical=$r['fisico']===null?null:(int)$r['fisico'];
+        return ['fisico_conciliado'=>!empty($r['reverificar'])?null:$physical,'diferencia'=>$physical===null||!empty($r['reverificar'])?null:$physical-(int)$r['existencia'],'revision'=>!empty($r['reverificar'])?'Reverificación requerida':'','movimientos'=>[],'neto'=>0];
+    }
+    public static function text(array $a): string {
+        $parts=[];foreach($a['movimientos']??[] as $m)$parts[]=$m['tipo'].' de '.$m['cantidad'].' piezas · '.$m['fecha'].' · '.$m['folio'].(!empty($m['cancelado'])?' (cancelado)':'').($m['delta']===null?' (por verificar)':'');
+        if(!empty($a['revision']))$parts[]=$a['revision'];elseif($parts)$parts[]='Físico conciliado: '.$a['fisico_conciliado'];return implode(' | ',$parts);
+    }
+}
