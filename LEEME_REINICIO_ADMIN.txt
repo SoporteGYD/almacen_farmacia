@@ -1,0 +1,7 @@
+REINICIO INDIVIDUAL DE CAPTURA - ADMINISTRADOR
+Base: paquete Localizar diferencias + Ubicacion ausente.
+Tres archivos PHP/JS de aplicacion. No requiere SQL nuevo si las migraciones de movimientos posteriores estan instaladas. Conserva el helper inventarios_movimientos.php existente; no lo reemplaza.
+Respaldar archivos y BD, probar en XAMPP antes de publicar. Revisar git diff para no sobrescribir cambios locales posteriores.
+En un conteo EN_PROCESO de jornada abierta: guardar y liberar la reserva del producto antes de reiniciar. Como ADMINISTRADOR abrir el renglon guardado, pulsar Reiniciar conteo de este producto, escribir motivo y confirmar. Se conserva la evidencia previa en auditoria; se limpia la captura y conciliacion de ese renglon y se incrementan revisiones. El boton vuelve a Tomar. No se modifica stock, ni otras ubicaciones. No se permite borrar una captura guardada mediante el guardado ordinario.
+Pruebas manuales: usuario INVENTARIOS no ve boton y POST reiniciar_fila devuelve 403; admin reinicia cero y cantidad positiva; reserva activa o revision antigua impide reinicio; conteo cerrado impide reinicio; verificar auditoria y avance, sincronizacion en segundo celular, reporte pendiente y ausencia de cambios en otras filas. No usar el reinicio para ocultar un cero verificado: volver a contar realmente.
+Validacion local: php -l en dos PHP, node --check en JS, diez pruebas previas de conciliacion y comprobacion aislada de diferencia nula al reiniciar. No se realizaron pruebas de escritura sobre la BD real.

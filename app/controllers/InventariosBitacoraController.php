@@ -57,6 +57,23 @@ class InventariosBitacoraController {
             $this->log($id,$u,'CREADO');auditInventarios($this->db,$u,'Virtual','CREAR_CONTEO','inventario_area',$id,'Creó el conteo #'.$id,null,['rack'=>$rack,'nivel'=>$nivel,'zona'=>$zona,'conteo'=>$conteo,'jornada_id'=>$jornada,'productos'=>count($rows)]);$this->db->commit();return $id;
         } catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
+    public function reiniciarFila(int $id,int $detalle,int $revision,array $u,string $token,string $motivo): array {
+        if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Solo el administrador puede reiniciar una captura.');
+        $motivo=trim($motivo);if($motivo===''||strlen($motivo)>500)throw new DomainException('Indica un motivo de hasta 500 bytes.');
+        $this->db->beginTransaction();try{
+            $h=$this->lockEditable($id);
+            $r=$this->run('SELECT *, reserva_hasta>NOW() vigente FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
+            if(!$r||$r['fisico']===null)throw new DomainException('La captura ya no existe o está pendiente. Actualiza.');
+            if((int)$r['revision_fila']!==$revision)throw new DomainException('La captura cambió. Actualiza y revisa antes de reiniciar.');
+            if($r['vigente'])throw new DomainException('El producto está reservado. Guarda y libera la captura antes de reiniciar.');
+            $before=array_intersect_key($r,array_flip(['fisico','contado_en','capturado_por','capturado_usuario_id','existencia','existencia_al_contar','movimientos_conciliados_json','reverificar','revision_fila','encontrado_fisico']));
+            $this->run('UPDATE inventarios_area_detalle SET fisico=NULL,contado_en=NULL,capturado_por=NULL,capturado_usuario_id=NULL,reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL,existencia_al_contar=NULL,movimientos_conciliados_json=NULL,reverificar=0,revision_fila=revision_fila+1 WHERE id=? AND inventario_id=?',[$detalle,$id]);
+            $this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);
+            $this->log($id,$u,'REINICIAR_FILA');
+            auditInventarios($this->db,$u,'Virtual','REINICIAR_FILA','inventario_area',$id,'Reinicio de captura '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],$before,['fisico'=>null,'revision_fila'=>$revision+1],['motivo'=>$motivo,'detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id'],'rack'=>$r['rack'],'nivel'=>$r['nivel'],'zona'=>$r['zona']]);
+            $this->db->commit();return $this->estadoColaborativo($id,$token);
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
     public function save(int $id,int $version,array $counts,string $action,array $u,string $token): array {
         if(!in_array($action,['guardar','actualizar','finalizar','cancelar'],true)) throw new DomainException('Acción inválida.');
         $this->db->beginTransaction(); try {
@@ -66,7 +83,7 @@ class InventariosBitacoraController {
             $map=[];foreach($rows as $r)$map[$r['id']]=$r;
             if($action!=='cancelar')foreach($counts as $key=>$change){
                 $r=$map[$key]??null;if(!$r||!is_array($change)||!array_key_exists('valor',$change)||!isset($change['revision'])||!is_int($change['revision'])||$change['revision']<0)throw new DomainException('Producto o cambio inválido.');
-                $v=$change['valor'];if($v!==null&&(!is_string($v)||!preg_match('/^\d{1,10}$/D',$v)))throw new DomainException('Cantidad inválida.');
+                $v=$change['valor'];if($v===null&&$r['fisico']!==null)throw new DomainException('No puedes borrar una captura guardada. Solo el administrador puede reiniciarla mediante su botón.');if($v!==null&&(!is_string($v)||!preg_match('/^\d{1,10}$/D',$v)))throw new DomainException('Cantidad inválida.');
                 if((int)$change['revision']!==(int)$r['revision_fila'] || !$r['ocupado_token'] || !hash_equals($r['ocupado_token'],$token) || (int)$r['reserva_usuario_id']!==(int)$u['id'])throw new DomainException('Conflicto en '.$r['codigo'].': vuelve a tomar el producto antes de guardar.');
                 $changes++;auditInventarios($this->db,$u,'Virtual','CAPTURAR_EXISTENCIA_FISICA','inventario_area',$id,'Captura de '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],['fisico'=>$r['fisico']],['fisico'=>$v],['detalle_id'=>$key,'producto_id'=>$r['producto_id'],'codigo'=>$r['codigo'],'jornada_id'=>$h['jornada_id']]);
                  $captureKey=$r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];$baseline=(int)($captureLive[$captureKey]['existencia']??0);
