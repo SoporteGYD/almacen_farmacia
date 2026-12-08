@@ -126,7 +126,7 @@ class InventariosBitacoraController {
         if($zona<$min||$zona>($max[$rack]??0)||((int)$h['zona']!==0&&(int)$h['zona']!==$zona))throw new DomainException('La zona debe pertenecer al conteo abierto. Abre el conteo de la ubicación real.');
     }
     private function fichaEncontrado(array $h,int $pid,int $zona): array {
-        $this->validarZonaEncontrada($h,$zona);
+        if($zona!==0)$this->validarZonaEncontrada($h,$zona);
         if(!$h['jornada_id'])throw new DomainException('El conteo debe pertenecer a una jornada.');
         $p=$this->run('SELECT id,codigo,descripcion,existencia_bodega FROM productos WHERE id=?',[$pid])->fetch(PDO::FETCH_ASSOC);
         if(!$p)throw new DomainException('Producto no encontrado.');
@@ -137,7 +137,7 @@ class InventariosBitacoraController {
         $out=[];$sum=0;$duplicate=false;$seen=[];$target=$h['rack'].':'.$h['nivel'].':'.$zona;$existing=null;
         foreach($counts as $r){$k=$r['rack'].':'.$r['nivel'].':'.$r['zona'];$rk=$k.':'.$r['ronda'];if(isset($seen[$rk]))$duplicate=true;$seen[$rk]=true;if($k===$target&&(int)$r['ronda']===(int)$h['conteo'])$existing=$r;if(!isset($out[$k])){$out[$k]=$r;$sum+=(int)($r['fisico']??0);}if(!isset($loc[$k]))$loc[$k]=0;}
         ksort($loc,SORT_NATURAL);$rows=[];foreach($loc as $k=>$v){$r=$out[$k]??null;$rows[]=['ubicacion'=>$k,'sistema'=>$v,'captura'=>$r];}
-        $data=['producto'=>$p,'total_ubicaciones'=>$total,'sin_ubicacion'=>$invalid,'fisico_acumulado'=>$sum,'filas'=>$rows,'duplicado'=>$duplicate,'destino'=>$target,'existente'=>$existing,'jornada'=>(int)$h['jornada_id'],'ronda'=>(int)$h['conteo']];
+        $data=['producto'=>$p,'total_ubicaciones'=>$total,'sin_ubicacion'=>$invalid,'fisico_acumulado'=>$sum,'filas'=>$rows,'duplicado'=>$duplicate,'destino'=>$zona===0?null:$target,'existente'=>$existing,'jornada'=>(int)$h['jornada_id'],'ronda'=>(int)$h['conteo']];
         $data['huella']=hash('sha256',json_encode($data,JSON_THROW_ON_ERROR));return $data;
     }
     public function consultarEncontrado(int $id,int $pid,int $zona): array {
