@@ -1,0 +1,8 @@
+INTEGRACION DE CONTEOS POR NIVEL — ADMINISTRADOR E INVENTARIOS
+Base: correccion_conteos_por_rack_nivel + correccion_impresion_conteo_guardado_v2.
+Instalar únicamente los dos PHP incluidos, después de respaldar y comprobar diferencias con git.
+No requiere SQL adicional si las migraciones anteriores están instaladas.
+El permiso de integración se amplía a INVENTARIOS de almacén 1. La integración conserva las validaciones y transacción existentes. No se amplían permisos de reinicio individual ni administración de jornadas.
+Desde Nuevo conteo, abrir el rack/nivel completo en la misma jornada y ronda. También existe un botón en los registros abiertos por zona de la bitácora. Guardar y liberar reservas antes de integrar. Si hay duplicados, conteos cerrados o vinculados, se rechaza la integración.
+Los folios integrados se agrupan en una sección desplegable y no se cuentan dos veces en la vista principal. No se borran.
+Validación: php -l de ambos archivos y 8 pruebas de observaciones previas. No se probó integración con la BD real ni concurrencia. Probar con ambos roles y un usuario de otra sede antes de producción.

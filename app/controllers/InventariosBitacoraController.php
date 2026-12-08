@@ -52,7 +52,7 @@ class InventariosBitacoraController {
             $over=$this->run("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND rack=? AND nivel=? AND conteo=? AND estado<>'CANCELADO' ORDER BY zona,id FOR UPDATE",[$jornada,$rack,$nivel,$conteo])->fetchAll(PDO::FETCH_ASSOC);
             if($over){
                 if(count($over)===1&&(int)$over[0]['zona']===0&&$over[0]['stock']==='todos'){$this->db->commit();return (int)$over[0]['id'];}
-                if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Hay conteos anteriores por zona. El administrador debe abrir este rack y nivel una vez para reunirlos sin perder capturas.');
+                if(!(($u['rol']??'')==='ADMINISTRADOR'||(strtoupper(trim((string)($u['rol']??'')))==='INVENTARIOS'&&(int)($u['almacen_id']??0)===1)))throw new DomainException('No tienes permiso para integrar conteos de Ciudad Hidalgo.');
                 $id=$this->reunirNivel($over,$u,$padre);$this->db->commit();return $id;
             }
             if((int)$this->run('SELECT COUNT(*) FROM inventarios_jornadas WHERE cerrado_en IS NULL')->fetchColumn()>1)throw new DomainException('Hay varias jornadas activas. Pide al administrador reunirlas antes de abrir un conteo nuevo. Puedes continuar los existentes.');
@@ -230,7 +230,7 @@ class InventariosBitacoraController {
             $moves=InventariosMovimientos::load($this->db,[$source]);$a=InventariosMovimientos::calculate($source,$current,$moves[$pid]??[],(string)($live[$sk]['updated_at']??''));
             if($a['revision']!==''||$a['diferencia']===null||$a['diferencia']>=0)throw new DomainException('El origen ya no tiene un faltante comparable. Actualiza y reverifica primero.');
             $heads=$this->run("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND conteo=? AND rack=? AND nivel=? AND estado<>'CANCELADO' ORDER BY id FOR UPDATE",[$journey,$round,$rack,$nivel])->fetchAll(PDO::FETCH_ASSOC);
-            if(count($heads)>1||($heads&&(int)$heads[0]['zona']!==0))throw new DomainException('El destino tiene conteos antiguos por zona. Pide al administrador abrir el rack y nivel completo para reunirlos antes de localizar.');
+            if(count($heads)>1||($heads&&(int)$heads[0]['zona']!==0))throw new DomainException('El destino tiene conteos antiguos por zona. Abre el rack y nivel completo desde Nuevo conteo para reunirlos antes de localizar.');
             $dest=$heads[0]??null;
             $target=$this->run("SELECT d.*,a.estado,IF(d.reserva_hasta>NOW(),1,0) vigente FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.conteo=? AND a.estado<>'CANCELADO' AND d.producto_id=? AND d.rack=? AND d.nivel=? AND d.zona=? FOR UPDATE",[$journey,$round,$pid,$rack,$nivel,$zona])->fetchAll(PDO::FETCH_ASSOC);
             if(count($target)>1)throw new DomainException('Hay renglones duplicados en destino. Solicita revisión al administrador.');
