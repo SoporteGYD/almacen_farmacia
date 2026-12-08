@@ -19,6 +19,7 @@ function update(){let filled=0,eq=0,plus=0,minus=0,saved=0;const team=new Map();
  for(const m of r.conc?.movimientos||[]){const line=document.createElement('div');line.style.cssText='margin-top:5px;padding:5px;border-radius:5px;background:#fff3db;color:#805000;overflow-wrap:anywhere';line.textContent=m.tipo+' de '+m.cantidad+' piezas · '+m.fecha+' · '+m.folio+(m.delta===null?' (por verificar)':'');info.append(line);}
  if(!r.dirty&&!r.reverify&&r.conc?.movimientos?.length){const t=document.createElement('div');t.style.color='#137047';t.textContent='Físico conciliado: '+r.conc.fisico_conciliado;info.append(t);}
  if(r.locateBtn){r.locateBtn.hidden=!(r.base!==null&&!r.dirty&&!r.reverify&&r.conc?.diferencia<0);r.locateBtn.disabled=!ready||closed||finalizing||!!(r.owner&&!r.mine);}
+ if(r.pendingBtn){r.pendingBtn.hidden=!(r.base!==null&&!r.dirty&&(r.conc?.diferencia!==0||r.reverify));r.pendingBtn.disabled=!ready||closed||!!r.owner||r.mine||finalizing||['PENDIENTE','RECONTEO'].includes(r.pendiente);r.pendingBtn.textContent=['PENDIENTE','RECONTEO'].includes(r.pendiente)?'En pendientes de revisión':'Enviar a pendientes de localización';}
  if(r.resetBtn){r.resetBtn.hidden=r.base===null;r.resetBtn.disabled=!ready||closed||finalizing||!!r.owner||r.mine||r.dirty||resetBusy;}
  if(r.absentBtn){r.absentBtn.hidden=!(r.base===null&&!r.dirty&&Number(r.tr.dataset.stock)>0);r.absentBtn.disabled=!ready||closed||finalizing||!!(r.owner&&!r.mine)||absentBusy;}
  r.tr.style.display=$('ivPendingOnly').checked&&r.base!==null&&!r.reverify&&!r.mine&&!r.dirty?'none':'';
@@ -37,7 +38,7 @@ function apply(data,sent=new Map()){
  for(const f of data.filas){const r=rows.get(String(f.id))||addRow(f);const ack=sent.get(String(f.id));
   if(ack&&r.edit===ack.edit){r.dirty=false;} // Do not overwrite keystrokes made while a request was in flight.
   if(r.dirty&&r.rev!==f.revision&&(!ack||f.reverificar||Number(r.tr.dataset.stock)!==Number(f.existencia))){r.conflict=true;}
-  r.base=f.fisico;r.rev=f.revision;r.mine=f.mio;r.owner=f.ocupado;r.who=f.capturado_por;r.reverify=!!f.reverificar;r.found=!!f.encontrado;r.conc=f.conciliacion;r.contado=f.contado_en;
+  r.base=f.fisico;r.rev=f.revision;r.mine=f.mio;r.owner=f.ocupado;r.who=f.capturado_por;r.reverify=!!f.reverificar;r.found=!!f.encontrado;r.conc=f.conciliacion;r.contado=f.contado_en;r.pendiente=f.pendiente;
   if(!r.dirty){r.input.value=f.fisico??'';r.conflict=false;}
   r.tr.dataset.stock=f.existencia;r.tr.querySelector('.iv-stock-value').textContent=Number(f.existencia).toLocaleString('en-US');
   
@@ -94,7 +95,7 @@ $('ivAbsentSave').onclick=()=>{if(absentBusy||!$('ivAbsentConfirm').checked)retu
  apply(await api('liberar',{detalle:id}));acquired=false;if(active===id)active=null;
  absentDialog.close();report('Ubicación verificada sin mercancía: 0 piezas guardadas.');
  if(known){if(!r.reverify&&r.conc?.diferencia<0)openLocate(id);else report('Cero guardado. Actualiza y reverifica antes de localizar la diferencia.');}
- else report('Cero guardado. La mercancía queda pendiente de localizar; puedes continuar con otro producto.');
+ else {apply(await api('enviar_pendiente',{detalle:id,revision:String(r.rev),motivo:'Ubicación verificada sin mercancía; pendiente de localizar'}));report('Cero guardado y enviado a pendientes.');}
  }catch(e){if(acquired){try{apply(await api('liberar',{detalle:id}));if(active===id)active=null;}catch(_) { /* reservation expires normally */ }}$('ivAbsentStatus').textContent=(saved?'El cero ya quedó guardado. ':'')+e.message+' Consulta el renglón antes de reintentar.';if(saved){$('ivAbsentConfirm').checked=false;}}finally{absentBusy=false;absentControls();}});};
 function addAbsentButton(id,r){const btn=document.createElement('button');btn.type='button';btn.className='iv-absent-row-btn';btn.textContent='No se encuentra en esta ubicación';btn.hidden=true;btn.onclick=()=>openAbsent(id);r.tr.querySelector('.iv-physical').append(btn);r.absentBtn=btn;}
 const resetDialog=$('ivResetDialog');let resetBusy=false,resetId=null,resetRevision=null;
@@ -104,6 +105,7 @@ if(cfg.admin&&resetDialog){$('ivResetReason').oninput=resetControls;$('ivResetCo
 function addResetButton(id,r){if(!cfg.admin||!resetDialog)return;const btn=document.createElement('button');btn.type='button';btn.className='iv-reset-row-btn';btn.textContent='↶ Reiniciar conteo de este producto';btn.hidden=true;btn.onclick=()=>openReset(id);r.tr.querySelector('.iv-physical').append(btn);r.resetBtn=btn;}
 function bindRow(id,r){
  addLocateButton(id,r);addAbsentButton(id,r);addResetButton(id,r);
+ const pb=document.createElement('button');pb.type='button';pb.className='iv-reset-row-btn';pb.textContent='Enviar a pendientes de localización';pb.hidden=true;r.tr.querySelector('.iv-physical').append(pb);r.pendingBtn=pb;pb.onclick=()=>enqueue(async()=>{const motivo=prompt('Motivo para enviar a pendientes:','Mercancía por localizar o verificar');if(!motivo?.trim())return;await save();apply(await api('enviar_pendiente',{detalle:id,revision:String(r.rev),motivo:motivo.trim()}));report('Producto enviado a pendientes.');});
  r.input.addEventListener('input',()=>{if(!r.mine||closed)return;r.edit++;r.dirty=true;update();report(r.conflict?'Referencia modificada. Vuelve a verificar y confirma con Guardar y liberar.':'Cambios pendientes');if(!r.conflict)schedule();});
  r.tr.querySelector('.iv-claim').onclick=()=>enqueue(async()=>{
   if(closed)return;

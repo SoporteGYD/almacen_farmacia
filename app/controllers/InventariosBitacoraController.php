@@ -2,17 +2,18 @@
 require_once __DIR__.'/InventariosAreaController.php';
 require_once __DIR__.'/../helpers/inventarios_audit.php';
 require_once __DIR__.'/InventariosControlController.php';
+require_once __DIR__.'/InventariosPendientesController.php';
 class InventariosBitacoraController {
     private PDO $db;
     public function __construct() { $this->db=(new Database())->connect(); }
     private function run(string $sql,array $params=[]): PDOStatement { $s=$this->db->prepare($sql); $s->execute($params); return $s; }
     private function log(int $id,array $u,string $action): void { $this->run('INSERT INTO inventarios_area_bitacora (inventario_id,usuario_id,usuario_nombre,accion,creado_en) VALUES (?,?,?,?,NOW())',[$id,$u['id'],$u['nombre'],$action]); }
     public function get(int $id,bool $lock=false): array { $r=$this->run('SELECT * FROM inventarios_area WHERE id=? AND almacen_id=1'.($lock?' FOR UPDATE':''),[$id])->fetch(PDO::FETCH_ASSOC); if(!$r) throw new DomainException('Conteo no encontrado.'); return $r; }
-    public function rows(int $id,bool $lock=false): array { return $this->run('SELECT *, IF(reserva_hasta>NOW(),reserva_usuario,NULL) ocupado_por, IF(reserva_hasta>NOW(),reserva_token,NULL) ocupado_token FROM inventarios_area_detalle WHERE inventario_id=? ORDER BY zona,codigo,id'.($lock?' FOR UPDATE':''),[$id])->fetchAll(PDO::FETCH_ASSOC); }
+    public function rows(int $id,bool $lock=false): array { return $this->run('SELECT *, (SELECT estado FROM inventarios_pendientes_localizacion p WHERE p.detalle_id=inventarios_area_detalle.id) pendiente_estado, IF(reserva_hasta>NOW(),reserva_usuario,NULL) ocupado_por, IF(reserva_hasta>NOW(),reserva_token,NULL) ocupado_token FROM inventarios_area_detalle WHERE inventario_id=? ORDER BY zona,codigo,id'.($lock?' FOR UPDATE':''),[$id])->fetchAll(PDO::FETCH_ASSOC); }
     public function estadoColaborativo(int $id,string $token): array {
         $this->db->beginTransaction();try{
             $h=$this->get($id);$rows=[];
-            foreach($this->rows($id) as $r)$rows[]=['id'=>(int)$r['id'],'fisico'=>$r['fisico']===null?null:(string)$r['fisico'],'existencia'=>(string)$r['existencia'],'inicial'=>$r['existencia_inicial'],'revision'=>(int)$r['revision_fila'],'ocupado'=>$r['ocupado_por'],'mio'=>$r['ocupado_token']!==null&&hash_equals($r['ocupado_token'],$token),'capturado_por'=>$r['capturado_por'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'reverificar'=>(int)$r['reverificar'],'encontrado'=>(int)$r['encontrado_fisico'],'conciliacion'=>InventariosMovimientos::saved($r),'contado_en'=>$r['contado_en']];
+            foreach($this->rows($id) as $r)$rows[]=['id'=>(int)$r['id'],'fisico'=>$r['fisico']===null?null:(string)$r['fisico'],'existencia'=>(string)$r['existencia'],'inicial'=>$r['existencia_inicial'],'revision'=>(int)$r['revision_fila'],'ocupado'=>$r['ocupado_por'],'mio'=>$r['ocupado_token']!==null&&hash_equals($r['ocupado_token'],$token),'capturado_por'=>$r['capturado_por'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'reverificar'=>(int)$r['reverificar'],'encontrado'=>(int)$r['encontrado_fisico'],'conciliacion'=>InventariosMovimientos::saved($r),'contado_en'=>$r['contado_en'],'pendiente'=>$r['pendiente_estado']];
             $this->db->commit();return ['estado'=>$h['estado'],'jornada_id'=>$h['jornada_id'],'version'=>(int)$h['version'],'filas'=>$rows];
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
@@ -180,9 +181,14 @@ class InventariosBitacoraController {
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
     /** Preview and register a physical count in another location, under the same journey lock. */
+    public function enviarPendiente(int $id,int $detalle,int $rev,array $u,string $motivo,string $token): array {
+        (new InventariosPendientesController($this->db))->enviar($id,$detalle,$rev,$u,$motivo);return $this->estadoColaborativo($id,$token);
+    }
     public function localizarDiferencia(int $id,int $detalle,int $rack,int $nivel,int $zona,array $u,string $token,?string $cantidad=null,string $huella=''): array {
         $this->db->beginTransaction();try{
-            $h=$this->lockEditable($id);
+            $pre=$this->get($id);if(!$pre['jornada_id'])throw new DomainException('Conteo sin jornada.');
+            $j=(new InventariosControlController($this->db))->jornada((int)$pre['jornada_id'],true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');
+            $h=$this->get($id,true);if($h['jornada_id']!==$pre['jornada_id']||($h['estado']!=='EN_PROCESO'&&($h['estado']!=='FINALIZADO'||!$this->run("SELECT 1 FROM inventarios_pendientes_localizacion WHERE detalle_id=? AND inventario_id=? AND estado IN ('PENDIENTE','RECONTEO')",[$detalle,$id])->fetchColumn())))throw new DomainException('Conteo no disponible para localización.');
             if(!$h['jornada_id'])throw new DomainException('El conteo debe pertenecer a una jornada.');
             $source=$this->run('SELECT * FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
             if(!$source||$source['fisico']===null)throw new DomainException('Guarda primero el conteo original.');

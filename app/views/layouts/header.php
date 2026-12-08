@@ -378,6 +378,7 @@ $puedeRecibirTickets =
                 <a href="inventarios_fisico.php">Inventario Físico</a>
                 <a href="inventarios_virtual.php">Inventario Virtual</a>
                 <a href="inventarios_control.php">Control de Inventarios</a>
+                <a href="inventarios_pendientes.php">Pendientes de localización y reconteo</a>
             </div></details>
         <?php else: ?>
             <?php if (!$esJefeAlmacen): ?><a class="gd-home" href="dashboard.php">Inicio</a><?php endif; ?>
@@ -446,6 +447,7 @@ $puedeRecibirTickets =
                 <a href="inventarios_fisico.php">Inventario Físico (Área)</a>
                 <a href="inventarios_virtual.php">Inventario Virtual (Área)</a>
                 <a href="inventarios_control.php">Control de Inventarios</a>
+                <a href="inventarios_pendientes.php">Pendientes de localización y reconteo</a>
                 <a href="inventarios_control.php#reportes">Reportes de Inventarios</a>
             </div></details><?php endif; ?>
             <?php if ((!$esGerente && !$esConsulta && !$esJefeAlmacen) || $esAdmin): ?>
