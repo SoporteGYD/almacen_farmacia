@@ -83,6 +83,42 @@ class InventariosBitacoraController {
         $this->log($id,$u,'AMPLIAR_NIVEL');auditInventarios($this->db,$u,'Virtual','AMPLIAR_NIVEL','inventario_area',$id,'Consolidó el conteo de nivel completo', ['conteos'=>$ids],['zona'=>0,'filas'=>count($seen)]);
         return $id;
     }
+    // Referencia para una nueva comprobación física, no para borrar una diferencia.
+    public static function referenciaReverificacion(array $r,array $live): array {
+        $k=$r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];
+        $stock=(int)($live[$k]['existencia']??0);
+        return ['stock'=>$stock,'huella'=>hash('sha256',json_encode([$stock,$live[$k]['updated_at']??null],JSON_THROW_ON_ERROR))];
+    }
+    public function reverificarFinalizado(int $id,int $detalle,int $revision,array $u,string $cantidad,string $huella): void {
+        if(!(($u['rol']??'')==='ADMINISTRADOR'||(($u['rol']??'')==='INVENTARIOS'&&(int)($u['almacen_id']??0)===1)))throw new DomainException('Acceso no autorizado.');
+        if(!preg_match('/^\d{1,10}$/D',$cantidad)||!preg_match('/^[a-f0-9]{64}$/D',$huella))throw new DomainException('Captura la cantidad física total y consulta la referencia actual.');
+        $pre=$this->get($id);if(empty($pre['jornada_id']))throw new DomainException('Conteo sin jornada.');
+        $this->db->beginTransaction();try {
+            $control=new InventariosControlController($this->db);
+            $j=$control->jornada((int)$pre['jornada_id'],true);
+            if($j['cerrado_en']||!empty($j['fusionada_en_id']))throw new DomainException('Jornada cerrada o integrada.');
+            $h=$this->get($id,true);
+            if($h['estado']!=='FINALIZADO'||$h['jornada_id']!==$pre['jornada_id'])throw new DomainException('El conteo cambió. Recarga la página.');
+            $r=$this->run('SELECT *,IF(reserva_hasta>NOW(),1,0) vigente FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
+            if(!$r||$r['fisico']===null||(int)$r['revision_fila']!==$revision||$r['vigente'])throw new DomainException('El producto cambió o está reservado. Recarga antes de verificar.');
+            $other=$this->run("SELECT d.id FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO' AND a.conteo>=? AND d.producto_id=? AND d.rack=? AND d.nivel=? AND d.zona=? AND d.id<>? LIMIT 1 FOR UPDATE",[$h['jornada_id'],$h['conteo'],$r['producto_id'],$r['rack'],$r['nivel'],$r['zona'],$detalle])->fetchColumn();
+            if($other)throw new DomainException('Existe otro conteo vigente para este producto y ubicación. Verifica la ronda correspondiente.');
+            // Serializa con las escrituras de existencias del producto durante esta operación.
+            $this->run('SELECT producto_id FROM producto_existencias WHERE producto_id=? FOR UPDATE',[$r['producto_id']])->fetchAll();
+            $live=$control->live();$ref=self::referenciaReverificacion($r,$live);
+            if(!hash_equals($ref['huella'],$huella))throw new DomainException('La existencia de bodega cambió. Recarga y vuelve a verificar físicamente.');
+            $s=$control->resumen((int)$h['jornada_id']);$needs=false;
+            foreach($s['productos'] as $p)foreach($p['filas'] as $f)if((int)($f['detalle_id']??0)===$detalle&&!empty($f['revision']))$needs=true;
+            if(!$needs&&empty($r['reverificar']))throw new DomainException('Este renglón ya no requiere reverificación. Recarga el conteo.');
+            $stock=$ref['stock'];
+            $this->run('UPDATE inventarios_area_detalle SET existencia_inicial=COALESCE(existencia_inicial,existencia),existencia=?,fisico=?,contado_en=NOW(),capturado_por=?,capturado_usuario_id=?,existencia_al_contar=?,movimientos_conciliados_json=NULL,reverificar=0,revision_fila=revision_fila+1,reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL WHERE id=? AND inventario_id=?',[$stock,$cantidad,$u['nombre'],$u['id'],$stock,$detalle,$id]);
+            $this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);
+            $this->log($id,$u,'REVERIFICAR_FILA');
+            $after=$this->run('SELECT * FROM inventarios_area_detalle WHERE id=?',[$detalle])->fetch(PDO::FETCH_ASSOC);
+            auditInventarios($this->db,$u,'Virtual','REVERIFICAR_FILA','inventario_area',$id,'Nueva verificación física de '.$r['codigo'],$r,$after,['detalle_id'=>$detalle,'jornada_id'=>$h['jornada_id']]);
+            $this->db->commit();
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
     public function reiniciarFila(int $id,int $detalle,int $revision,array $u,string $token,string $motivo): array {
         if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Solo el administrador puede reiniciar una captura.');
         $motivo=trim($motivo);if($motivo===''||strlen($motivo)>500)throw new DomainException('Indica un motivo de hasta 500 bytes.');
