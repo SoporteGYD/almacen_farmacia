@@ -12,7 +12,7 @@ foreach($s['productos'] as $p){
  if($tipo==='justificaciones'&&$p['estado']!=='Diferencia de ubicación')continue;
  $js=$p['justificacion_estado']??'';$jr=$p['justificacion']??null;
  $label=$js?(' · Justificación: '.$js):'';
- if($tipo==='justificaciones'){$label.=$jr?(' · Motivo: '.$jr['motivo'].' · Explicación: '.$jr['explicacion'].' · Acción: '.$jr['accion_propuesta'].' · Registró: '.$jr['usuario_nombre'].' '.$jr['creado_en'].(!empty($jr['revisor_nombre'])?' · Revisó: '.$jr['revisor_nombre'].' '.$jr['revisado_en'].' · '.($jr['revision_nota']??''):'')):' · Sin justificación vigente';}
+ if($tipo==='justificaciones'){$label.=$jr?(' · Motivo: '.$jr['motivo'].' · Explicación: '.$jr['explicacion'].' · Acción: '.$jr['accion_propuesta'].' · Registró: '.$jr['usuario_nombre'].' '.$jr['creado_en'].(!empty($jr['revisor_nombre'])?' · Revisión histórica: '.$jr['revisor_nombre'].' '.$jr['revisado_en'].' · '.($jr['revision_nota']??''):'')):' · Sin justificación vigente';}
 
  if($aggregate){$filas[]=['codigo'=>$p['codigo'],'descripcion'=>$p['descripcion'],'ubicacion'=>$p['capturados'].'/'.$p['total'].' ubic.','sistema'=>$p['sistema'],'fisico'=>$p['capturados']?$p['fisico']:null,'diferencia'=>$p['diferencia'],'estado'=>$p['estado'].$label.($p['capturados']<$p['total']?' · parcial':'')];continue;}
  foreach($p['filas'] as $f){if($tipo==='rack'&&(int)$f['rack']!==$rack)continue;if(in_array($tipo,['diferencias','ubicaciones'],true)&&($f['diferencia']===null||(int)$f['diferencia']===0))continue;
