@@ -1,0 +1,4 @@
+Actualización basada en actualizacion_reverificar_conteos_finalizados.zip.
+Solo reemplaza public/inventarios_virtual.php; requiere el controlador de reverificación anterior.
+Al abrir Reverificar se recarga la página sin caché y se consulta la existencia actual por producto/rack/nivel/zona. La tabla muestra la referencia actual para filas que requieren reverificación y distingue la cantidad guardada anterior. El formulario permite volver a consultar. El controlador anterior valida la huella al guardar y actualiza existencia y existencia_al_contar; conserva auditoría y no cambia stock real. No se modifica la impresión ni la base de datos.
+Prueba en XAMPP: conteo finalizado con reverificación, cambia stock por movimiento real, abre Reverificar, verifica referencia nueva, captura cantidad física y guarda. Repite con movimiento posterior a abrir formulario y comprueba rechazo de referencia antigua. Comprueba permisos INVENTARIOS y ADMINISTRADOR y reporte reimpreso.
