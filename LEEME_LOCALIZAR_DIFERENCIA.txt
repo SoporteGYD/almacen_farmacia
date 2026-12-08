@@ -1,0 +1,15 @@
+LOCALIZAR DIFERENCIA — Área de Inventarios
+Base: actualización movimientos posteriores al conteo (incluye buscador V2).
+No requiere SQL nuevo; sí deben estar instaladas todas las migraciones previas, en particular inventarios_movimientos_conciliacion.sql y ubicaciones dinámicas.
+
+1. Guardar avances de ambos usuarios, liberar reservas y cerrar pantallas. Respaldar BD y archivos.
+2. Extraer sobre una copia de pruebas de main. Validar PHP y JS.
+3. En un conteo abierto, guardar un faltante comparable. Si no aparece Localizar diferencia, actualizar existencias y reverificar las referencias históricas cuando corresponda.
+4. Pulsar Localizar diferencia; elegir rack, nivel y zona reales, consultar y verificar el total físico en destino. No se precarga la cantidad del faltante. Confirmar y registrar.
+5. El destino usa la misma jornada y ronda. Si no hay conteo, crea uno de esa zona con sus productos. Si ya existe uno abierto, lo reutiliza. Si el destino ya tiene cantidad, está reservado o está finalizado, no lo altera; consulta el conteo o sigue el flujo normal de reconteo. Tampoco permite superposiciones o rondas anteriores a un reconteo existente. No abre un nuevo conteo si hay varias jornadas activas.
+6. Verificar que el origen conserve su captura, que el destino aparezca en la bitácora y que el responsable sea el usuario actual. La diferencia combinada del formulario solo corresponde a esas dos ubicaciones; no equivale al total general si existen otras. Finalizar ambos conteos cuando proceda y justificar únicamente si el total general cuadra y las ubicaciones no.
+7. Probar simultáneamente desde dos usuarios: mismo destino (solo el primero puede guardar), destinos diferentes (ambos pueden guardar tras reconsultar si la información cambió), destino ya contado (no sobrescribe), destino reservado (bloqueado), destino finalizado (bloqueado), cambios durante consulta (reconsulta), cantidad parcial y superior al faltante. Verificar auditoría, reportes, buscador y movimientos posteriores.
+8. El panel muestra compensaciones indicativas por producto en jornadas abiertas; no prueba la identidad física de las piezas ni modifica stock real. No se guardan relaciones de traslado en una nueva tabla; auditoría registra origen y destino de la captura.
+9. No se altera la existencia real ni se cambia la cantidad física original. No se autoriza automáticamente una justificación. No fusionar jornadas ni reabrir conteos finalizados automáticamente.
+
+Validación efectuada: sintaxis PHP de cuatro archivos, sintaxis JS y 10 pruebas previas de cálculo de movimientos. No se ha ejecutado contra una instancia real de MySQL/MariaDB ni probado con dos celulares o navegador. Verificar antes de publicar.

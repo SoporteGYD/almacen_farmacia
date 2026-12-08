@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__.'/InventariosAreaController.php';
 require_once __DIR__.'/../helpers/inventarios_audit.php';
+require_once __DIR__.'/../helpers/inventarios_movimientos.php';
 class InventariosControlController {
  private PDO $db;
  public function __construct(?PDO $db=null){$this->db=$db??(new Database())->connect();}
@@ -72,7 +73,7 @@ class InventariosControlController {
   return ($p['estado']??'')==='Diferencia de ubicación' && ($p['diferencia']??null)===0 && $p['total']>0 && $p['finalizados']===$p['total'] && !$p['revision'] && !empty($p['distribucion']);
  }
  public static function huellaJustificacion(array $p): string {
-  $rows=[];foreach($p['filas'] as $r){$rows[self::key($r)]=[(int)$r['sistema'], $r['fisico']===null?null:(int)$r['fisico'],(int)$r['conteo_id'],$r['contado_en'],$r['ronda']];}ksort($rows,SORT_STRING);
+  $rows=[];foreach($p['filas'] as $r){$rows[self::key($r)]=[(int)$r['sistema'], $r['fisico']===null?null:(int)$r['fisico'],(int)$r['conteo_id'],$r['contado_en'],$r['ronda'], $r['fisico_conciliado']??$r['fisico']];}ksort($rows,SORT_STRING);
   return hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR));
  }
  public static function motivosJustificacion(): array {return ['Mercancía colocada en otra ubicación','Salida registrada en ubicación incorrecta','Entrada registrada en ubicación incorrecta','Reubicación no registrada','Error de conteo anterior','Error de captura','Otro motivo comprobado'];}
@@ -117,15 +118,14 @@ class InventariosControlController {
   foreach($live as $k=>$r)$scope[$k]=$r;
   $counts=$this->q("SELECT d.*,a.estado,a.conteo,a.id conteo_id,a.creado_en FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO' ORDER BY a.conteo DESC,a.id DESC",[$id])->fetchAll(PDO::FETCH_ASSOC);
   $chosen=[];$seen=[];$duplicates=[];foreach($counts as $r){$k=self::key($r);$round=$k.':'.$r['conteo'];if(isset($seen[$round]))$duplicates[$k]=true;$seen[$round]=true;if(!isset($chosen[$k]))$chosen[$k]=$r;if(!isset($scope[$k]))$scope[$k]=$r;}
-  // Los movimientos sin ubicación fiable se consideran pendientes de revisión, no se ajustan automáticamente.
-  $firstCount=$this->q('SELECT MIN(creado_en) FROM inventarios_area WHERE jornada_id=? AND estado<>\'CANCELADO\'',[$id])->fetchColumn();$inicio=$firstCount?min($firstCount,$j['creado_en']):$j['creado_en'];
-  $moves=[];foreach($this->q("SELECT d.producto_id,d.ubicacion,m.created_at,m.fecha_cancelacion,m.folio,m.tipo_movimiento FROM movimiento_detalle d JOIN movimientos m ON m.id=d.movimiento_id WHERE m.almacen_id=1 AND (m.created_at>=? OR m.fecha_cancelacion>=?)",[$inicio,$inicio])->fetchAll(PDO::FETCH_ASSOC) as $m)$moves[$m['producto_id']][]=$m;
+  $moves=InventariosMovimientos::load($this->db,array_values($chosen));
   $rows=[];$products=[];$racks=[];$capt=0;$final=0;$review=0;
   foreach($scope as $k=>$r){$c=$chosen[$k]??null;$l=$live[$k]??null;$system=(int)($l['existencia']??0);$physical=$c&&$c['fisico']!==null?(int)$c['fisico']:null;$counted=$physical!==null;$done=$counted&&$c['estado']==='FINALIZADO';$reason='';
-   if(!$r['rack'])$reason='Sin ubicación válida';elseif($counted){$t=$c['contado_en']??null;if(!$t)$reason='Sin hora individual de captura';elseif(!empty($c['reverificar'])||($l['updated_at']??'')>=$t||$system!==(int)$c['existencia'])$reason='Existencia modificada o ubicación retirada: verificar';foreach($moves[$r['producto_id']]??[] as $m){if(max($m['created_at']??'',$m['fecha_cancelacion']??'')>=$t && $t){$reason='Movimiento posterior o simultáneo: verificar';break;}}}
+   $analysis=$counted?InventariosMovimientos::calculate($c,$system,$moves[$r['producto_id']]??[],(string)($l['updated_at']??'')):['fisico_conciliado'=>null,'diferencia'=>null,'revision'=>'','movimientos'=>[],'neto'=>0];
+   $reason=!$r['rack']?'Sin ubicación válida':$analysis['revision'];
    if(isset($duplicates[$k])){$reason='Conteos duplicados en la misma ronda: revisar';$done=false;}
-   $row=['producto_id'=>(int)$r['producto_id'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'sistema'=>$system,'fisico'=>$physical,'diferencia'=>$counted?$physical-$system:null,'finalizado'=>$done,'revision'=>$reason,'conteo_id'=>$c['conteo_id']??null,'contado_en'=>$c['contado_en']??null,'capturado_por'=>$c['capturado_por']??null,'ronda'=>$c['conteo']??null];$rows[]=$row;
-   $capt+=(int)$counted;$final+=(int)$done;$review+=(int)($reason!=='');$pid=$row['producto_id'];if(!isset($products[$pid]))$products[$pid]=['codigo'=>$row['codigo'],'descripcion'=>$row['descripcion'],'sistema'=>0,'fisico'=>0,'total'=>0,'capturados'=>0,'finalizados'=>0,'revision'=>0,'distribucion'=>false,'filas'=>[]];$p=&$products[$pid];$p['sistema']+=$system;$p['fisico']+=$physical??0;$p['total']++;$p['capturados']+=(int)$counted;$p['finalizados']+=(int)$done;$p['revision']+=(int)($reason!=='');$p['distribucion']=$p['distribucion']||($counted&&$physical!==$system);$p['filas'][]=$row;unset($p);
+   $row=['producto_id'=>(int)$r['producto_id'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'sistema'=>$system,'fisico'=>$physical,'fisico_conciliado'=>$analysis['fisico_conciliado'],'movimientos'=>$analysis['movimientos'],'neto'=>$analysis['neto'],'diferencia'=>$reason===''?$analysis['diferencia']:null,'finalizado'=>$done,'revision'=>$reason,'conteo_id'=>$c['conteo_id']??null,'contado_en'=>$c['contado_en']??null,'capturado_por'=>$c['capturado_por']??null,'ronda'=>$c['conteo']??null,'encontrado_fisico'=>(int)($c['encontrado_fisico']??0)];$rows[]=$row;
+   $capt+=(int)$counted;$final+=(int)$done;$review+=(int)($reason!=='');$pid=$row['producto_id'];if(!isset($products[$pid]))$products[$pid]=['codigo'=>$row['codigo'],'descripcion'=>$row['descripcion'],'sistema'=>0,'fisico'=>0,'total'=>0,'capturados'=>0,'finalizados'=>0,'revision'=>0,'distribucion'=>false,'filas'=>[]];$p=&$products[$pid];$p['sistema']+=$system;$p['fisico']+=$analysis['fisico_conciliado']??0;$p['total']++;$p['capturados']+=(int)$counted;$p['finalizados']+=(int)$done;$p['revision']+=(int)($reason!=='');$p['distribucion']=$p['distribucion']||($counted&&$analysis['diferencia']!==null&&$analysis['diferencia']!==0);$p['filas'][]=$row;unset($p);
    foreach(['total'=>1,'capturados'=>(int)$counted,'finalizados'=>(int)$done] as $f=>$v){$a=$row['rack'];$b=$row['nivel'];$z=$row['zona'];$racks[$a][$b][$z][$f]=($racks[$a][$b][$z][$f]??0)+$v;}
   }
   $states=['Cuadrado'=>0,'Diferencia de ubicación'=>0,'Faltante general'=>0,'Sobrante general'=>0,'Pendiente'=>0];foreach($products as &$p){$p['estado']='Pendiente';$p['diferencia']=null;if($p['finalizados']===$p['total']&&!$p['revision']){$d=$p['fisico']-$p['sistema'];$p['diferencia']=$d;$p['estado']=$d<0?'Faltante general':($d>0?'Sobrante general':($p['distribucion']?'Diferencia de ubicación':'Cuadrado'));}$states[$p['estado']]++;}unset($p);ksort($racks);return $this->anexarJustificaciones((int)$id,['total'=>count($rows),'capturados'=>$capt,'finalizados'=>$final,'revision'=>$review,'productos'=>array_values($products),'estados'=>$states,'racks'=>$racks,'fecha'=>$this->q('SELECT NOW()')->fetchColumn()]);

@@ -12,7 +12,7 @@ class InventariosBitacoraController {
     public function estadoColaborativo(int $id,string $token): array {
         $this->db->beginTransaction();try{
             $h=$this->get($id);$rows=[];
-            foreach($this->rows($id) as $r)$rows[]=['id'=>(int)$r['id'],'fisico'=>$r['fisico']===null?null:(string)$r['fisico'],'existencia'=>(string)$r['existencia'],'inicial'=>$r['existencia_inicial'],'revision'=>(int)$r['revision_fila'],'ocupado'=>$r['ocupado_por'],'mio'=>$r['ocupado_token']!==null&&hash_equals($r['ocupado_token'],$token),'capturado_por'=>$r['capturado_por'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'reverificar'=>(int)$r['reverificar'],'encontrado'=>(int)$r['encontrado_fisico']];
+            foreach($this->rows($id) as $r)$rows[]=['id'=>(int)$r['id'],'fisico'=>$r['fisico']===null?null:(string)$r['fisico'],'existencia'=>(string)$r['existencia'],'inicial'=>$r['existencia_inicial'],'revision'=>(int)$r['revision_fila'],'ocupado'=>$r['ocupado_por'],'mio'=>$r['ocupado_token']!==null&&hash_equals($r['ocupado_token'],$token),'capturado_por'=>$r['capturado_por'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'reverificar'=>(int)$r['reverificar'],'encontrado'=>(int)$r['encontrado_fisico'],'conciliacion'=>InventariosMovimientos::saved($r),'contado_en'=>$r['contado_en']];
             $this->db->commit();return ['estado'=>$h['estado'],'jornada_id'=>$h['jornada_id'],'version'=>(int)$h['version'],'filas'=>$rows];
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
@@ -62,13 +62,16 @@ class InventariosBitacoraController {
         $this->db->beginTransaction(); try {
             $h=$this->lockEditable($id);$version=(int)$h['version'];$changes=0;$rows=$this->rows($id,true);
             if($action==='cancelar' && (int)$h['usuario_id']!==(int)$u['id'] && ($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Solo el creador o administrador puede cancelar.');
+            $captureLive=$counts?(new InventariosControlController($this->db))->live():[];
             $map=[];foreach($rows as $r)$map[$r['id']]=$r;
             if($action!=='cancelar')foreach($counts as $key=>$change){
                 $r=$map[$key]??null;if(!$r||!is_array($change)||!array_key_exists('valor',$change)||!isset($change['revision'])||!is_int($change['revision'])||$change['revision']<0)throw new DomainException('Producto o cambio inválido.');
                 $v=$change['valor'];if($v!==null&&(!is_string($v)||!preg_match('/^\d{1,10}$/D',$v)))throw new DomainException('Cantidad inválida.');
                 if((int)$change['revision']!==(int)$r['revision_fila'] || !$r['ocupado_token'] || !hash_equals($r['ocupado_token'],$token) || (int)$r['reserva_usuario_id']!==(int)$u['id'])throw new DomainException('Conflicto en '.$r['codigo'].': vuelve a tomar el producto antes de guardar.');
                 $changes++;auditInventarios($this->db,$u,'Virtual','CAPTURAR_EXISTENCIA_FISICA','inventario_area',$id,'Captura de '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],['fisico'=>$r['fisico']],['fisico'=>$v],['detalle_id'=>$key,'producto_id'=>$r['producto_id'],'codigo'=>$r['codigo'],'jornada_id'=>$h['jornada_id']]);
-                $this->run('UPDATE inventarios_area_detalle SET reverificar=0,fisico=?,contado_en=IF(? IS NULL,NULL,NOW()),capturado_por=?,capturado_usuario_id=?,revision_fila=revision_fila+1,reserva_hasta=DATE_ADD(NOW(),INTERVAL 10 MINUTE) WHERE id=? AND inventario_id=?',[$v,$v,$v===null?null:$u['nombre'],$v===null?null:$u['id'],$key,$id]);
+                 $captureKey=$r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];$baseline=(int)($captureLive[$captureKey]['existencia']??0);
+                $needsReview=$v!==null && $baseline!==(int)$r['existencia'];
+                $this->run('UPDATE inventarios_area_detalle SET existencia_al_contar=?,movimientos_conciliados_json=NULL,reverificar=?,fisico=?,contado_en=IF(? IS NULL,NULL,NOW()),capturado_por=?,capturado_usuario_id=?,revision_fila=revision_fila+1,reserva_hasta=DATE_ADD(NOW(),INTERVAL 10 MINUTE) WHERE id=? AND inventario_id=?',[$v===null||$needsReview?null:$baseline,$needsReview?1:0,$v,$v,$v===null?null:$u['nombre'],$v===null?null:$u['id'],$key,$id]);
             }
             if($action==='finalizar'&&!$rows)throw new DomainException('No hay productos contados.');
             if(in_array($action,['finalizar','cancelar'],true))foreach($this->rows($id,true) as $r){if($r['ocupado_token']&&!hash_equals($r['ocupado_token'],$token))throw new DomainException('Otro dispositivo está contando. Espera a que termine.');if($action==='finalizar'&&($r['fisico']===null||(int)$r['reverificar']))throw new DomainException('Todavía hay productos sin contar o por reverificar.');}
@@ -82,18 +85,22 @@ class InventariosBitacoraController {
                     if($this->otroConteo($h,(int)$r['id'],(int)$r['zona'])){$outside++;continue;}
                     $this->insertarUbicacion($h,$r,(int)$r['existencia'],0,$u);$added++;
                 }
+                $rows=$this->rows($id,true);$movements=InventariosMovimientos::load($this->db,$rows);$liveFull=(new InventariosControlController($this->db))->live();
                 foreach($rows as $r){
                     $key=$r['producto_id'].':'.$r['zona'];$value=$byKey[$key]??0;
                     $original=(int)($r['existencia_inicial']??$r['existencia']);
                     if($value!==(int)$r['existencia']){$changed++;auditInventarios($this->db,$u,'Virtual','ACTUALIZAR_EXISTENCIA_SISTEMA','inventario_area',$id,'Actualizó referencia de '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],['existencia'=>$r['existencia']],['existencia'=>$value],['detalle_id'=>$r['id'],'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id']]);}
-                    if($value!==(int)$r['existencia'])$this->run('UPDATE inventarios_area_detalle SET reverificar=IF(fisico IS NULL,0,1),revision_fila=revision_fila+1,existencia_inicial=COALESCE(existencia_inicial,existencia),existencia=? WHERE id=? AND inventario_id=?',[$value,$r['id'],$id]);
+                    $lk=$r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];
+                    $a=InventariosMovimientos::calculate($r,$value,$movements[$r['producto_id']]??[],(string)($liveFull[$lk]['updated_at']??''));
+                    $json=json_encode($a,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);$rev=$a['revision']!==''?1:0;
+                    if($value!==(int)$r['existencia']||$rev!==(int)$r['reverificar']||$json!==$r['movimientos_conciliados_json'])$this->run('UPDATE inventarios_area_detalle SET reverificar=?,movimientos_conciliados_json=?,revision_fila=revision_fila+1,existencia_inicial=COALESCE(existencia_inicial,existencia),existencia=? WHERE id=? AND inventario_id=?',[$rev,$json,$value,$r['id'],$id]);
                     $refresh[]=['id'=>(int)$r['id'],'existencia'=>$value,'inicial'=>$original];
                 }
                 $refreshAt=$this->run('SELECT NOW()')->fetchColumn();
             }
             if($action==='finalizar'){
                 $liveMap=[];foreach($this->ubicacionesActuales($h) as $r)$liveMap[$r['id'].':'.$r['zona']]=$r;
-                $stored=[];foreach($this->rows($id,true) as $r){$k=$r['producto_id'].':'.$r['zona'];$stored[$k]=true;if((int)$r['existencia']!==(int)($liveMap[$k]['existencia']??0))throw new DomainException('Cambió la existencia durante el conteo. Actualiza y vuelve a verificar.');}
+                $finalRows=$this->rows($id,true);$finalMoves=InventariosMovimientos::load($this->db,$finalRows);$finalLive=(new InventariosControlController($this->db))->live();$stored=[];foreach($finalRows as $r){$lk=$r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];$a=InventariosMovimientos::calculate($r,(int)($finalLive[$lk]['existencia']??0),$finalMoves[$r['producto_id']]??[],(string)($finalLive[$lk]['updated_at']??''));if($a['revision']!==''||$a!==InventariosMovimientos::saved($r))throw new DomainException('Hay movimientos nuevos o pendientes. Actualiza antes de finalizar.');$k=$r['producto_id'].':'.$r['zona'];$stored[$k]=true;if((int)$r['existencia']!==(int)($liveMap[$k]['existencia']??0))throw new DomainException('Cambió la existencia durante el conteo. Actualiza y vuelve a verificar.');}
                 foreach($liveMap as $k=>$r)if(!isset($stored[$k])&&!$this->otroConteo($h,(int)$r['id'],(int)$r['zona']))throw new DomainException('Hay nuevas ubicaciones o productos. Actualiza antes de finalizar.');
             }
             $estado=$action==='finalizar'?'FINALIZADO':($action==='cancelar'?'CANCELADO':'EN_PROCESO');
@@ -153,6 +160,57 @@ class InventariosBitacoraController {
             $detail=(int)$this->run('SELECT id FROM inventarios_area_detalle WHERE inventario_id=? AND producto_id=? AND zona=? FOR UPDATE',[$id,$r['id'],$zona])->fetchColumn();
             if(!$detail){$stock=0;foreach((new InventariosControlController($this->db))->live() as $l)if((int)$l['producto_id']===(int)$r['id']&&(int)$l['rack']===$rack&&(int)$l['nivel']===$nivel&&(int)$l['zona']===$zona)$stock=(int)$l['existencia'];$detail=$this->insertarUbicacion($h,$r,$stock,1,$u);$this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);}
             $this->db->commit();return $this->estadoColaborativo($id,$token)+['seleccionado'=>$detail];
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
+    /** Preview and register a physical count in another location, under the same journey lock. */
+    public function localizarDiferencia(int $id,int $detalle,int $rack,int $nivel,int $zona,array $u,string $token,?string $cantidad=null,string $huella=''): array {
+        $this->db->beginTransaction();try{
+            $h=$this->lockEditable($id);
+            if(!$h['jornada_id'])throw new DomainException('El conteo debe pertenecer a una jornada.');
+            $source=$this->run('SELECT * FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
+            if(!$source||$source['fisico']===null)throw new DomainException('Guarda primero el conteo original.');
+            $pid=(int)$source['producto_id'];$round=(int)$h['conteo'];$journey=(int)$h['jornada_id'];
+            $max=[1=>22,2=>20,3=>20,4=>16,5=>15,6=>22,7=>1,8=>1,9=>1];
+            $min=$nivel===3&&in_array($rack,[4,5],true)?10:1;
+            if(!isset($max[$rack])||$nivel<1||$nivel>3||($rack>=7&&$nivel!==1)||$zona<$min||$zona>$max[$rack])throw new DomainException('Selecciona una ubicación física válida.');
+            if($rack===(int)$source['rack']&&$nivel===(int)$source['nivel']&&$zona===(int)$source['zona'])throw new DomainException('La ubicación encontrada debe ser diferente a la original.');
+            if($this->run("SELECT d.id FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.estado<>'CANCELADO' AND a.conteo>? AND d.producto_id=? AND ((d.rack=? AND d.nivel=? AND d.zona=?) OR (d.rack=? AND d.nivel=? AND d.zona=?)) LIMIT 1",[$journey,$round,$pid,$source['rack'],$source['nivel'],$source['zona'],$rack,$nivel,$zona])->fetchColumn())throw new DomainException('Existe un reconteo posterior. Usa la ronda vigente.');
+            $global=$this->fichaEncontrado($h,$pid,0);if($global['duplicado'])throw new DomainException('Hay conteos duplicados. Solicita revisión al administrador.');
+            $live=(new InventariosControlController($this->db))->live();
+            $sk=$pid.':'.$source['rack'].':'.$source['nivel'].':'.$source['zona'];$dk=$pid.':'.$rack.':'.$nivel.':'.$zona;
+            $current=(int)($live[$sk]['existencia']??0);$stock=(int)($live[$dk]['existencia']??0);
+            $moves=InventariosMovimientos::load($this->db,[$source]);$a=InventariosMovimientos::calculate($source,$current,$moves[$pid]??[],(string)($live[$sk]['updated_at']??''));
+            if($a['revision']!==''||$a['diferencia']===null||$a['diferencia']>=0)throw new DomainException('El origen ya no tiene un faltante comparable. Actualiza y reverifica primero.');
+            $heads=$this->run("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND conteo=? AND rack=? AND nivel=? AND (zona=0 OR zona=?) AND estado<>'CANCELADO' ORDER BY id FOR UPDATE",[$journey,$round,$rack,$nivel,$zona])->fetchAll(PDO::FETCH_ASSOC);
+            if(count($heads)>1)throw new DomainException('Hay conteos superpuestos en destino. Solicita revisión al administrador.');
+            $dest=$heads[0]??null;
+            $target=$this->run("SELECT d.*,a.estado,IF(d.reserva_hasta>NOW(),1,0) vigente FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.conteo=? AND a.estado<>'CANCELADO' AND d.producto_id=? AND d.rack=? AND d.nivel=? AND d.zona=? FOR UPDATE",[$journey,$round,$pid,$rack,$nivel,$zona])->fetchAll(PDO::FETCH_ASSOC);
+            if(count($target)>1)throw new DomainException('Hay renglones duplicados en destino. Solicita revisión al administrador.');
+            $t=$target[0]??null;if($t&&(!$dest||(int)$dest['id']!==(int)$t['inventario_id']))throw new DomainException('El renglón destino no corresponde al alcance del conteo.');
+            $block=$t&&$t['fisico']!==null?'Esta ubicación ya fue contada. Consulta la captura existente; no se sumarán piezas.':($dest&&$dest['estado']!=='EN_PROCESO'?'El destino está finalizado. Abre un reconteo mediante el flujo normal.':($t&&!empty($t['vigente'])?'La ubicación está reservada por otro dispositivo. Libérala antes de registrar.':''));
+            if(!$dest&&((int)$this->run('SELECT COUNT(*) FROM inventarios_jornadas WHERE cerrado_en IS NULL')->fetchColumn()>1))$block='Hay varias jornadas activas. Reúnelas antes de crear el conteo destino.';
+            $data=['producto'=>$global['producto'],'filas'=>$global['filas'],'origen'=>['ubicacion'=>$source['rack'].':'.$source['nivel'].':'.$source['zona'],'sistema'=>$current,'fisico'=>(int)$source['fisico'],'faltante'=>-$a['diferencia'],'revision'=>(int)$source['revision_fila']],'destino'=>['ubicacion'=>$rack.':'.$nivel.':'.$zona,'sistema'=>$stock,'conteo_id'=>$dest?(int)$dest['id']:null,'fisico'=>$t['fisico']??null,'responsable'=>$t['capturado_por']??null,'revision'=>$t['revision_fila']??null,'actualizado'=>$live[$dk]['updated_at']??null],'bloqueo'=>$block];
+            $data['huella']=hash('sha256',json_encode([$data,$global['huella'],$a,$live[$sk]['updated_at']??null],JSON_THROW_ON_ERROR));
+            if($cantidad===null){$this->db->commit();return $data;}
+            if(!hash_equals($data['huella'],$huella))throw new DomainException('Cambió la información. Consulta de nuevo antes de registrar.');
+            if($block!=='')throw new DomainException($block);
+            if(!preg_match('/^\d{1,10}$/D',$cantidad)||(int)$cantidad<=0)throw new DomainException('Indica la cantidad física total encontrada.');
+            if(!$dest){
+                // Create only the actual zone, including its complete catalogue, never a partial whole-level count.
+                $this->run('INSERT INTO inventarios_area (rack,nivel,zona,conteo,stock,usuario_id,usuario_nombre,jornada_id,creado_en,actualizado_en) VALUES (?,?,?,?,?,?,?,?,NOW(),NOW())',[$rack,$nivel,$zona,$round,'todos',$u['id'],$u['nombre'],$journey]);
+                $dest=$this->get((int)$this->db->lastInsertId(),true);$destId=(int)$dest['id'];
+                foreach($this->ubicacionesActuales($dest) as $row)$this->insertarUbicacion($dest,$row,(int)$row['existencia'],0,$u);
+                $this->log($destId,$u,'CREADO');auditInventarios($this->db,$u,'Virtual','CREAR_CONTEO','inventario_area',$destId,'Conteo de ubicación real desde Localizar diferencia',null,['jornada_id'=>$journey,'rack'=>$rack,'nivel'=>$nivel,'zona'=>$zona,'conteo'=>$round]);
+            }
+            $destId=(int)$dest['id'];
+            $targetId=(int)$this->run('SELECT id FROM inventarios_area_detalle WHERE inventario_id=? AND producto_id=? AND zona=? FOR UPDATE',[$destId,$pid,$zona])->fetchColumn();
+            if(!$targetId){$row=$global['producto'];$row['zona']=$zona;$targetId=$this->insertarUbicacion($dest,$row,$stock,1,$u);}
+            $changed=$this->run('UPDATE inventarios_area_detalle SET existencia_inicial=COALESCE(existencia_inicial,existencia),existencia=?,existencia_al_contar=?,fisico=?,contado_en=NOW(),capturado_por=?,capturado_usuario_id=?,encontrado_fisico=1,reverificar=0,movimientos_conciliados_json=NULL,revision_fila=revision_fila+1,reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL WHERE id=? AND fisico IS NULL AND (reserva_hasta IS NULL OR reserva_hasta<=NOW())',[$stock,$stock,$cantidad,$u['nombre'],$u['id'],$targetId])->rowCount();
+            if($changed!==1)throw new DomainException('Otro dispositivo ya tomó o guardó este producto. Consulta nuevamente.');
+            $this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$destId]);
+            $this->log($destId,$u,'LOCALIZAR_DIFERENCIA');
+            auditInventarios($this->db,$u,'Virtual','LOCALIZAR_DIFERENCIA','inventario_area',$destId,'Registró '.$source['codigo'].' en ubicación física real',null,['fisico'=>$cantidad,'existencia'=>$stock],['jornada_id'=>$journey,'producto_id'=>$pid,'origen_conteo'=>$id,'origen_detalle'=>$detalle,'destino_detalle'=>$targetId,'origen'=>$data['origen']['ubicacion'],'destino'=>$data['destino']['ubicacion']]);
+            $this->db->commit();return ['destino_conteo'=>$destId,'destino_detalle'=>$targetId,'cantidad'=>(int)$cantidad,'ubicacion'=>$data['destino']['ubicacion']];
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
     public function logs(int $id): array { return $this->run('SELECT usuario_nombre,accion,creado_en FROM inventarios_area_bitacora WHERE inventario_id=? ORDER BY id DESC',[$id])->fetchAll(PDO::FETCH_ASSOC); }
