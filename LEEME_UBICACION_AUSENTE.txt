@@ -1,0 +1,8 @@
+G&D - Ubicación ausente
+Base: paquete actualizacion_localizar_diferencias_inventarios.zip.
+Archivos modificados: public/inventarios_virtual.php y public/assets/js/inventarios_colaborativos.js.
+Se incluye el helper original app/helpers/inventarios_movimientos.php para evitar la dependencia faltante detectada en producción. Si ya existe una versión local posterior, compararla antes de reemplazarla.
+No hay SQL nuevo. Requiere las migraciones de ubicaciones dinámicas y movimientos posteriores ya instaladas.
+Guardar avances en ambos dispositivos y cerrar pantallas antes de actualizar; respaldar archivos y BD.
+Pruebas manuales en XAMPP: pendiente con stock positivo -> botón No se encuentra en esta ubicación; confirmar ausencia -> cero guardado y autor; opción encontrada -> abrir localización existente y consultar destino antes de guardar su total físico; opción desconocida -> continuar, diferencia pendiente; cancelar ventana -> sin captura; segundo usuario con renglón tomado -> no sobrescribir; cambio de revisión -> rechazar; destino ya contado -> no duplicar. Revisar bitácora, reportes y conciliación. Si falla la localización después de guardar cero, conservar ese cero verificado y volver a abrir Localizar diferencia. No se modifica stock de bodega. El estado pendiente de localizar se deduce de la diferencia, no se crea un estado nuevo en BD.
+Validación realizada: php -l de vista y helper, node --check del JS y 10 pruebas existentes de cálculo de movimientos. No se ejecutaron pruebas de navegador, BD real o simultaneidad.
