@@ -4,7 +4,7 @@ const cfg=window.ivConfig, inputs=[...document.querySelectorAll('.iv-count')];if
 // Per-page token, including on HTTP in local XAMPP.
 const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);const token=Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
 const rows=new Map(inputs.map(i=>[String(i.dataset.id),{input:i,tr:i.closest('tr'),base:null,rev:0,mine:false,owner:null,who:null,dirty:false,edit:0}]));
-const $=id=>document.getElementById(id),status=$('ivStatus');let version=cfg.version,closed=false,ready=false,busy=false,queued=Promise.resolve(),timer,active=null,finalizing=false,lastRenew=0;
+const $=id=>document.getElementById(id),status=$('ivStatus');let version=cfg.version,closed=false,ready=false,busy=false,queued=Promise.resolve(),timer,active=null,finalizing=false,lastRenew=0;let foundPreview=null,foundProduct=null;
 const valid=v=>/^\d{1,10}$/.test(v);const value=i=>i.value.trim()===''?null:i.value.trim();
 function report(t){status.textContent=t;}
 function update(){let filled=0,eq=0,plus=0,minus=0,saved=0;const team=new Map();for(const r of rows.values()){
@@ -17,7 +17,8 @@ function update(){let filled=0,eq=0,plus=0,minus=0,saved=0;const team=new Map();
  r.tr.style.display=$('ivPendingOnly').checked&&r.base!==null&&!r.reverify&&!r.mine&&!r.dirty?'none':'';
  }
  $('ivProgress').textContent=filled+' / '+rows.size+' · '+[...rows.values()].filter(r=>r.reverify).length+' por reverificar';$('ivEqual').textContent=eq;$('ivPlus').textContent=plus;$('ivMinus').textContent=minus;$('ivSharedProgress').max=Math.max(1,rows.size);$('ivSharedProgress').value=saved;$('ivTeam').textContent=saved+' de '+rows.size+' guardados · '+(rows.size-saved)+' pendientes'+(team.size?' · '+[...team].map(([n,c])=>n+': '+c).join(' | '):'');
- for(const id of ['ivSave','ivFinish','ivCancel','ivRefresh','ivNext','ivNextBottom','ivFound'])$(id).disabled=!ready||closed||finalizing;
+ for(const id of ['ivSave','ivFinish','ivCancel','ivRefresh','ivNext','ivNextBottom','ivLookup'])$(id).disabled=!ready||closed||finalizing;
+ $('ivFound').disabled=!ready||closed||finalizing||!foundPreview||foundPreview.duplicado||!$('ivFoundConfirm').checked;
 }
 async function api(accion,extra={}){
  const body=new URLSearchParams({csrf:cfg.csrf,accion,id:String(cfg.id),version:String(version),token,cantidades:'{}',...extra});
@@ -72,7 +73,27 @@ function bindRow(id,r){
  r.input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();enqueue(async()=>{await takeNext();});}});
 }
 for(const [id,r] of rows)bindRow(id,r);
-$('ivFound').onclick=()=>enqueue(async()=>{await save();const code=$('ivFoundCode').value.trim(),zone=$('ivFoundZone').value;if(!code||!/^\d+$/.test(zone))throw Error('Introduce código y zona física.');const data=await api('encontrado',{codigo:code,zona_real:zone});apply(data);const r=rows.get(String(data.seleccionado));$('ivFoundStatus').textContent='Producto localizado en la tabla. Pulsa Tomar o Corregir para contar.'; $('ivFoundCode').value='';if(r){$('ivPendingOnly').checked=false;update();r.tr.scrollIntoView({block:'center',behavior:'smooth'});}});
+function clearPreview(){foundPreview=null;$('ivFoundConfirm').checked=false;$('ivFoundPreview').replaceChildren();update();}
+function paragraph(parent,text){const p=document.createElement('p');p.textContent=text;parent.append(p);return p;}
+function locationName(k){const [r,n,z]=k.split(':');return `R${r}N${n}Z${String(z).padStart(2,'0')}`;}
+async function previewProduct(pid){
+ clearPreview();const zone=$('ivFoundZone').value;if(!/^\d+$/.test(zone))throw Error('Indica primero la zona física real.');
+ const data=(await api('consultar_encontrado',{producto_id:String(pid),zona_real:zone})).resultado;foundPreview=data;
+ const root=$('ivFoundPreview');paragraph(root,data.producto.codigo+' · '+data.producto.descripcion).style.fontWeight='bold';
+ paragraph(root,'Existencia general registrada en catálogo: '+data.producto.existencia_bodega+' | Suma en ubicaciones de Ciudad Hidalgo: '+data.total_ubicaciones+' | Físico acumulado guardado (última ronda por ubicación): '+data.fisico_acumulado);
+ if(Number(data.producto.existencia_bodega)!==data.total_ubicaciones||data.sin_ubicacion!==0)paragraph(root,'Atención: revisar diferencia entre catálogo y ubicaciones o mercancía sin ubicación válida.').style.color='#a15c00';
+ if(data.duplicado)paragraph(root,'Hay registros duplicados en la misma ronda: solicita revisión al administrador.').style.color='#a00';
+ if(data.existente)paragraph(root,'Esta ubicación ya figura en el conteo #'+data.existente.conteo_id+'. No se añadirá otra fila.').style.color='#a15c00';
+ const wrap=document.createElement('div');wrap.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px';root.append(wrap);
+ for(const f of data.filas){const box=document.createElement('div');box.style.cssText='border:1px solid #d6e0ea;border-radius:8px;padding:10px';wrap.append(box);const c=f.captura;paragraph(box,locationName(f.ubicacion)+(f.ubicacion===data.destino?' · Ubicación actual':'')).style.fontWeight='bold';paragraph(box,'Sistema: '+f.sistema+' | Físico: '+(c?.fisico??'Pendiente'));if(c){paragraph(box,'Conteo #'+c.conteo_id+' · Ronda '+c.ronda+' · '+c.estado);paragraph(box,c.ocupado?'Contando: '+c.ocupado:c.fisico!==null?'Contado por: '+(c.capturado_por||'Sin autor individual')+' · '+(c.contado_en||'Sin fecha'):'Pendiente');if(c.reverificar)paragraph(box,'Reverificación requerida');}}
+ paragraph(root,'Cuenta solamente las piezas presentes en '+locationName(data.destino)+'. Si otra ubicación ya fue contada y la mercancía se movió, verifica nuevamente esa ubicación; no copies ni restes cantidades automáticamente.');update();
+}
+$('ivLookup').onclick=()=>enqueue(async()=>{await save();clearPreview();foundProduct=null;const root=$('ivFoundResults');root.replaceChildren();const q=$('ivFoundCode').value.trim();if(q.length<2)throw Error('Escribe al menos dos caracteres.');const list=(await api('buscar_catalogo',{texto:q})).resultado;if(!list.length){paragraph(root,'No se encontró el producto en el catálogo. Informa al administrador.');return;}for(const p of list){const b=document.createElement('button');b.type='button';b.textContent=p.codigo+' · '+p.descripcion;b.style.cssText='text-align:left;white-space:normal;padding:9px';b.onclick=()=>enqueue(async()=>{foundProduct=p.id;await save();await previewProduct(p.id);});root.append(b);}if(list.length===1){foundProduct=list[0].id;await previewProduct(foundProduct);}else paragraph(root,'Selecciona el producto correcto. Si no aparece, precisa la búsqueda.');});
+$('ivFoundCode').addEventListener('input',()=>{foundProduct=null;clearPreview();$('ivFoundResults').replaceChildren();});
+$('ivFoundCode').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('ivLookup').click();}});
+$('ivFoundZone').addEventListener('change',()=>{clearPreview();if(foundProduct)enqueue(()=>previewProduct(foundProduct));});
+$('ivFoundConfirm').onchange=update;
+$('ivFound').onclick=()=>enqueue(async()=>{await save();if(!foundPreview||!$('ivFoundConfirm').checked)throw Error('Consulta y confirma las ubicaciones primero.');const p=foundPreview;try{const data=await api('encontrado',{producto_id:String(p.producto.id),zona_real:$('ivFoundZone').value,huella:p.huella});apply(data);const r=rows.get(String(data.seleccionado));clearPreview();$('ivFoundStatus').textContent='Producto localizado en la tabla. Pulsa Tomar o Corregir para contar.';if(r){$('ivPendingOnly').checked=false;update();r.tr.scrollIntoView({block:'center',behavior:'smooth'});}}catch(e){clearPreview();throw e;}});
 $('ivPendingOnly').onchange=update;
 async function takeNext(){if(closed)return;await save();if(active&&rows.get(active).mine){if(rows.get(active).dirty)throw Error('Termina la captura anterior.');apply(await api('liberar',{detalle:active}));active=null;}const data=await api('siguiente');apply(data);active=String(data.seleccionado);lastRenew=Date.now();const r=rows.get(active);if(r){r.tr.scrollIntoView({block:'center',behavior:'smooth'});r.input.focus();}report('Siguiente producto reservado.');}
 $('ivNext').onclick=$('ivNextBottom').onclick=()=>enqueue(takeNext);

@@ -114,11 +114,41 @@ class InventariosBitacoraController {
         $detail=(int)$this->db->lastInsertId();
         auditInventarios($this->db,$u,'Virtual',$found?'PRODUCTO_ENCONTRADO':'INCORPORAR_UBICACION','inventario_area',$h['id'],'Agregó '.$r['codigo'].' en R'.$h['rack'].'N'.$h['nivel'].'Z'.$r['zona'],null,['existencia'=>$stock,'fisico'=>null],['detalle_id'=>$detail,'producto_id'=>$r['id'],'jornada_id'=>$h['jornada_id']]);return $detail;
     }
-    public function encontrado(int $id,string $codigo,int $zona,string $token,array $u): array {
-        $codigo=trim($codigo);if($codigo===''||strlen($codigo)>255)throw new DomainException('Introduce el código completo del producto.');
+    public function buscarCatalogo(string $texto): array {
+        $texto=trim($texto);if(strlen($texto)<2||strlen($texto)>255)throw new DomainException('Escribe al menos dos caracteres.');
+        $exact=$this->run('SELECT id,codigo,codigo_barras,descripcion FROM productos WHERE codigo=? OR codigo_barras=? ORDER BY id LIMIT 31',[$texto,$texto])->fetchAll(PDO::FETCH_ASSOC);
+        if($exact)return $exact;
+        $like='%'.str_replace(['!','%','_'],['!!','!%','!_'],$texto).'%';
+        return $this->run("SELECT id,codigo,codigo_barras,descripcion FROM productos WHERE codigo LIKE ? ESCAPE '!' OR codigo_barras LIKE ? ESCAPE '!' OR descripcion LIKE ? ESCAPE '!' ORDER BY descripcion,id LIMIT 30",[$like,$like,$like])->fetchAll(PDO::FETCH_ASSOC);
+    }
+    private function validarZonaEncontrada(array $h,int $zona): void {
+        $rack=(int)$h['rack'];$nivel=(int)$h['nivel'];$max=[1=>22,2=>20,3=>20,4=>16,5=>15,6=>22,7=>1,8=>1,9=>1];$min=$nivel===3&&in_array($rack,[4,5],true)?10:1;
+        if($zona<$min||$zona>($max[$rack]??0)||((int)$h['zona']!==0&&(int)$h['zona']!==$zona))throw new DomainException('La zona debe pertenecer al conteo abierto. Abre el conteo de la ubicación real.');
+    }
+    private function fichaEncontrado(array $h,int $pid,int $zona): array {
+        $this->validarZonaEncontrada($h,$zona);
+        if(!$h['jornada_id'])throw new DomainException('El conteo debe pertenecer a una jornada.');
+        $p=$this->run('SELECT id,codigo,descripcion,existencia_bodega FROM productos WHERE id=?',[$pid])->fetch(PDO::FETCH_ASSOC);
+        if(!$p)throw new DomainException('Producto no encontrado.');
+        $raw=$this->run("SELECT ubicacion,existencia FROM producto_existencias WHERE producto_id=? AND UPPER(TRIM(sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') ORDER BY ubicacion",[$pid])->fetchAll(PDO::FETCH_ASSOC);
+        $loc=[];$total=0;$invalid=0;
+        foreach($raw as $r){$v=(int)$r['existencia'];$total+=$v;if(!preg_match('/^R(\d+)N(\d+)Z(\d+)(?:\s*-\s*.+)?$/i',trim($r['ubicacion']??''),$m)){$invalid+=$v;continue;}$k=(int)$m[1].':'.(int)$m[2].':'.(int)$m[3];$loc[$k]=($loc[$k]??0)+$v;}
+        $counts=$this->run("SELECT d.id,d.rack,d.nivel,d.zona,d.fisico,d.capturado_por,d.contado_en,d.reverificar,d.revision_fila,IF(d.reserva_hasta>NOW(),d.reserva_usuario,NULL) ocupado,a.id conteo_id,a.conteo ronda,a.estado FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO' AND d.producto_id=? ORDER BY a.conteo DESC,a.id DESC,d.id",[$h['jornada_id'],$pid])->fetchAll(PDO::FETCH_ASSOC);
+        $out=[];$sum=0;$duplicate=false;$seen=[];$target=$h['rack'].':'.$h['nivel'].':'.$zona;$existing=null;
+        foreach($counts as $r){$k=$r['rack'].':'.$r['nivel'].':'.$r['zona'];$rk=$k.':'.$r['ronda'];if(isset($seen[$rk]))$duplicate=true;$seen[$rk]=true;if($k===$target&&(int)$r['ronda']===(int)$h['conteo'])$existing=$r;if(!isset($out[$k])){$out[$k]=$r;$sum+=(int)($r['fisico']??0);}if(!isset($loc[$k]))$loc[$k]=0;}
+        ksort($loc,SORT_NATURAL);$rows=[];foreach($loc as $k=>$v){$r=$out[$k]??null;$rows[]=['ubicacion'=>$k,'sistema'=>$v,'captura'=>$r];}
+        $data=['producto'=>$p,'total_ubicaciones'=>$total,'sin_ubicacion'=>$invalid,'fisico_acumulado'=>$sum,'filas'=>$rows,'duplicado'=>$duplicate,'destino'=>$target,'existente'=>$existing,'jornada'=>(int)$h['jornada_id'],'ronda'=>(int)$h['conteo']];
+        $data['huella']=hash('sha256',json_encode($data,JSON_THROW_ON_ERROR));return $data;
+    }
+    public function consultarEncontrado(int $id,int $pid,int $zona): array {
+        $this->db->beginTransaction();try{$h=$this->lockEditable($id);$data=$this->fichaEncontrado($h,$pid,$zona);$this->db->commit();return $data;}catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
+    public function encontrado(int $id,int $pid,int $zona,string $token,array $u,string $huella): array {
         $this->db->beginTransaction();try{$h=$this->lockEditable($id);$rack=(int)$h['rack'];$nivel=(int)$h['nivel'];$max=[1=>22,2=>20,3=>20,4=>16,5=>15,6=>22,7=>1,8=>1,9=>1];$min=$nivel===3&&in_array($rack,[4,5],true)?10:1;
             if($zona<$min||$zona>($max[$rack]??0)||((int)$h['zona']!==0&&(int)$h['zona']!==$zona))throw new DomainException('La zona debe pertenecer al conteo abierto. Abre el conteo de la ubicación real.');
-            $products=$this->run('SELECT id,codigo,descripcion FROM productos WHERE codigo=? LIMIT 2',[$codigo])->fetchAll(PDO::FETCH_ASSOC);if(!$products)$products=$this->run('SELECT id,codigo,descripcion FROM productos WHERE codigo_barras=? LIMIT 2',[$codigo])->fetchAll(PDO::FETCH_ASSOC);if(count($products)!==1)throw new DomainException('Código no encontrado o ambiguo. Usa el código exacto del catálogo.');$r=$products[0];$r['zona']=$zona;
+            $ficha=$this->fichaEncontrado($h,$pid,$zona);if(!hash_equals($ficha['huella'],$huella))throw new DomainException('La información cambió. Consulta nuevamente el producto antes de agregarlo.');
+            if($ficha['duplicado'])throw new DomainException('Hay conteos duplicados previos de este producto. Pide al administrador revisarlos.');
+            $r=$ficha['producto'];$r['zona']=$zona;
             $other=$this->otroConteo($h,(int)$r['id'],$zona);if($other)throw new DomainException('Ya existe en el conteo #'.$other.'. Continúa desde la bitácora.');
             $detail=(int)$this->run('SELECT id FROM inventarios_area_detalle WHERE inventario_id=? AND producto_id=? AND zona=? FOR UPDATE',[$id,$r['id'],$zona])->fetchColumn();
             if(!$detail){$stock=0;foreach((new InventariosControlController($this->db))->live() as $l)if((int)$l['producto_id']===(int)$r['id']&&(int)$l['rack']===$rack&&(int)$l['nivel']===$nivel&&(int)$l['zona']===$zona)$stock=(int)$l['existencia'];$detail=$this->insertarUbicacion($h,$r,$stock,1,$u);$this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);}
