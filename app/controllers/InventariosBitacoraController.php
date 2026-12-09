@@ -9,11 +9,21 @@ class InventariosBitacoraController {
     private function run(string $sql,array $params=[]): PDOStatement { $s=$this->db->prepare($sql); $s->execute($params); return $s; }
     private function log(int $id,array $u,string $action): void { $this->run('INSERT INTO inventarios_area_bitacora (inventario_id,usuario_id,usuario_nombre,accion,creado_en) VALUES (?,?,?,?,NOW())',[$id,$u['id'],$u['nombre'],$action]); }
     public function get(int $id,bool $lock=false): array { $r=$this->run('SELECT * FROM inventarios_area WHERE id=? AND almacen_id=1'.($lock?' FOR UPDATE':''),[$id])->fetch(PDO::FETCH_ASSOC); if(!$r) throw new DomainException('Conteo no encontrado.'); return $r; }
-    public function rows(int $id,bool $lock=false): array { return $this->run('SELECT *, (SELECT estado FROM inventarios_pendientes_localizacion p WHERE p.detalle_id=inventarios_area_detalle.id) pendiente_estado, IF(reserva_hasta>NOW(),reserva_usuario,NULL) ocupado_por, IF(reserva_hasta>NOW(),reserva_token,NULL) ocupado_token FROM inventarios_area_detalle WHERE inventario_id=? ORDER BY zona,codigo,id'.($lock?' FOR UPDATE':''),[$id])->fetchAll(PDO::FETCH_ASSOC); }
+    public function rows(int $id,bool $lock=false): array { $rows=$this->run('SELECT *, (SELECT estado FROM inventarios_pendientes_localizacion p WHERE p.detalle_id=inventarios_area_detalle.id) pendiente_estado, IF(reserva_hasta>NOW(),reserva_usuario,NULL) ocupado_por, IF(reserva_hasta>NOW(),reserva_token,NULL) ocupado_token FROM inventarios_area_detalle WHERE inventario_id=? ORDER BY zona,codigo,id'.($lock?' FOR UPDATE':''),[$id])->fetchAll(PDO::FETCH_ASSOC); $auto=$this->incorporacionesAutomaticas($rows);foreach($rows as &$r)$r['incorporado_auto']=isset($auto[(string)$r['id']])?1:0;unset($r);return $rows; }
+    private function incorporacionesAutomaticas(array $rows): array {
+        if(!$rows)return [];
+        $result=[];
+        foreach(array_chunk(array_column($rows,'id'),200) as $ids){
+            $marks=implode(',',array_fill(0,count($ids),'?'));
+            $sql="SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.detalle_id')) AS detalle FROM auditoria_movimientos WHERE almacen_id=1 AND entidad='inventario_area' AND accion='INCORPORAR_UBICACION' AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.detalle_id')) IN ($marks)";
+            foreach($this->run($sql,array_map('strval',$ids))->fetchAll(PDO::FETCH_COLUMN) as $detail)$result[(string)$detail]=true;
+        }
+        return $result;
+    }
     public function estadoColaborativo(int $id,string $token): array {
         $this->db->beginTransaction();try{
             $h=$this->get($id);$rows=[];
-            foreach($this->rows($id) as $r)$rows[]=['id'=>(int)$r['id'],'fisico'=>$r['fisico']===null?null:(string)$r['fisico'],'existencia'=>(string)$r['existencia'],'inicial'=>$r['existencia_inicial'],'revision'=>(int)$r['revision_fila'],'ocupado'=>$r['ocupado_por'],'mio'=>$r['ocupado_token']!==null&&hash_equals($r['ocupado_token'],$token),'capturado_por'=>$r['capturado_por'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'reverificar'=>(int)$r['reverificar'],'encontrado'=>(int)$r['encontrado_fisico'],'conciliacion'=>InventariosMovimientos::saved($r),'contado_en'=>$r['contado_en'],'pendiente'=>$r['pendiente_estado']];
+            foreach($this->rows($id) as $r)$rows[]=['id'=>(int)$r['id'],'fisico'=>$r['fisico']===null?null:(string)$r['fisico'],'existencia'=>(string)$r['existencia'],'inicial'=>$r['existencia_inicial'],'revision'=>(int)$r['revision_fila'],'ocupado'=>$r['ocupado_por'],'mio'=>$r['ocupado_token']!==null&&hash_equals($r['ocupado_token'],$token),'capturado_por'=>$r['capturado_por'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'reverificar'=>(int)$r['reverificar'],'encontrado'=>(int)$r['encontrado_fisico'],'incorporado_auto'=>(int)$r['incorporado_auto'],'conciliacion'=>InventariosMovimientos::saved($r),'contado_en'=>$r['contado_en'],'pendiente'=>$r['pendiente_estado']];
             $this->db->commit();return ['estado'=>$h['estado'],'jornada_id'=>$h['jornada_id'],'version'=>(int)$h['version'],'filas'=>$rows];
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
@@ -119,21 +129,43 @@ class InventariosBitacoraController {
             $this->db->commit();
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
-    public function reiniciarFila(int $id,int $detalle,int $revision,array $u,string $token,string $motivo): array {
+    public function reiniciarFila(int $id,int $detalle,int $revision,array $u,string $token,string $motivo,bool $desdeFinalizado=false): array {
         if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Solo el administrador puede reiniciar una captura.');
         $motivo=trim($motivo);if($motivo===''||strlen($motivo)>500)throw new DomainException('Indica un motivo de hasta 500 bytes.');
         $this->db->beginTransaction();try{
-            $h=$this->lockEditable($id);
+            // Reabrir el mismo folio solo por petición explícita del administrador.
+            if($desdeFinalizado){
+                $pre=$this->get($id);$jid=(int)$pre['jornada_id'];
+                if(!$jid)throw new DomainException('Conteo sin jornada.');
+                $j=(new InventariosControlController($this->db))->jornada($jid,true);
+                if($j['cerrado_en']||!empty($j['fusionada_en_id']))throw new DomainException('Jornada cerrada o integrada.');
+                $h=$this->get($id,true);
+                if((int)$h['jornada_id']!==$jid||$h['estado']!=='FINALIZADO')throw new DomainException('El conteo cambió de estado. Recarga.');
+                // No reabrir una ronda de la que depende otra verificación.
+                if($this->run("SELECT id FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND estado<>'CANCELADO' AND id<>? AND (padre_id=? OR (rack=? AND nivel=? AND conteo>?)) LIMIT 1 FOR UPDATE",[$jid,$id,$id,$h['rack'],$h['nivel'],$h['conteo']])->fetchColumn())throw new DomainException('Existe una verificación posterior vinculada a este nivel. Reinicia en la ronda vigente.');
+            }else{$h=$this->lockEditable($id);}
             $r=$this->run('SELECT *, reserva_hasta>NOW() vigente FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
             if(!$r||($r['fisico']===null&&!$r['vigente']))throw new DomainException('El producto ya está pendiente y libre. Actualiza.');
             if((int)$r['revision_fila']!==$revision)throw new DomainException('La captura cambió. Actualiza y revisa antes de reiniciar.');
+            if($desdeFinalizado){
+                if($this->run("SELECT d.id FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO' AND a.conteo>=? AND d.producto_id=? AND d.rack=? AND d.nivel=? AND d.zona=? AND d.id<>? LIMIT 1 FOR UPDATE",[$jid,$h['conteo'],$r['producto_id'],$r['rack'],$r['nivel'],$r['zona'],$detalle])->fetchColumn())throw new DomainException('Existe otra captura vigente de este producto y ubicación. Revisa ese conteo.');
+                if($this->run('SELECT 1 FROM inventarios_pendientes_localizacion WHERE detalle_id=? LIMIT 1',[$detalle])->fetchColumn())throw new DomainException('Este renglón tiene un expediente de revisión. Gestiona el reconteo desde Pendientes.');
+                if($this->run('SELECT 1 FROM inventarios_justificaciones WHERE jornada_id=? AND producto_id=? LIMIT 1',[$jid,$r['producto_id']])->fetchColumn())throw new DomainException('El producto tiene una justificación registrada. Revisa esa resolución antes de reabrir.');
+            }
             // El administrador puede revocar la reserva de este único renglón.
             // save() exige la revisión y el token vigentes; una captura anterior queda invalidada.
             $before=array_intersect_key($r,array_flip(['fisico','contado_en','capturado_por','capturado_usuario_id','existencia','existencia_al_contar','movimientos_conciliados_json','reverificar','revision_fila','encontrado_fisico','reserva_usuario_id','reserva_usuario','reserva_hasta']));
             $this->run('UPDATE inventarios_area_detalle SET fisico=NULL,contado_en=NULL,capturado_por=NULL,capturado_usuario_id=NULL,reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL,existencia_al_contar=NULL,movimientos_conciliados_json=NULL,reverificar=0,revision_fila=revision_fila+1 WHERE id=? AND inventario_id=?',[$detalle,$id]);
-            $this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);
+            if($desdeFinalizado){
+                $this->run('SELECT producto_id FROM producto_existencias WHERE producto_id=? FOR UPDATE',[$r['producto_id']])->fetchAll();
+                $ref=self::referenciaReverificacion($r,(new InventariosControlController($this->db))->live());
+                $this->run('UPDATE inventarios_area_detalle SET existencia_inicial=COALESCE(existencia_inicial,existencia),existencia=? WHERE id=? AND inventario_id=?',[$ref['stock'],$detalle,$id]);
+                $this->run("UPDATE inventarios_area SET estado='EN_PROCESO',finalizado_en=NULL,version=version+1,actualizado_en=NOW() WHERE id=?",[$id]);
+                $this->log($id,$u,'REABRIR_CONTEO');
+                auditInventarios($this->db,$u,'Virtual','REABRIR_CONTEO','inventario_area',$id,'Reabrió el folio para volver a contar '.$r['codigo'],['estado'=>$h['estado'],'finalizado_en'=>$h['finalizado_en'],'version'=>$h['version']],['estado'=>'EN_PROCESO','finalizado_en'=>null,'version'=>(int)$h['version']+1],['detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id'],'motivo'=>$motivo]);
+            }else{$this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);}
             $this->log($id,$u,'REINICIAR_FILA');
-            auditInventarios($this->db,$u,'Virtual','REINICIAR_FILA','inventario_area',$id,'Reinicio de captura '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],$before,['fisico'=>null,'revision_fila'=>$revision+1,'reserva_usuario_id'=>null,'reserva_usuario'=>null,'reserva_hasta'=>null],['reserva_revocada'=>(bool)$r['vigente'],'motivo'=>$motivo,'detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id'],'rack'=>$r['rack'],'nivel'=>$r['nivel'],'zona'=>$r['zona']]);
+            auditInventarios($this->db,$u,'Virtual','REINICIAR_FILA','inventario_area',$id,'Reinicio de captura '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],$before,['fisico'=>null,'existencia'=>$desdeFinalizado?$ref['stock']:$r['existencia'],'revision_fila'=>$revision+1,'reserva_usuario_id'=>null,'reserva_usuario'=>null,'reserva_hasta'=>null],['reserva_revocada'=>(bool)$r['vigente'],'motivo'=>$motivo,'detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id'],'rack'=>$r['rack'],'nivel'=>$r['nivel'],'zona'=>$r['zona']]);
             $this->db->commit();return $this->estadoColaborativo($id,$token);
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
@@ -190,7 +222,12 @@ class InventariosBitacoraController {
     }
     private function ubicacionesActuales(array $h): array {
         $raw=$this->run("SELECT p.id,p.codigo,p.descripcion,pe.ubicacion,SUM(COALESCE(pe.existencia,0)) AS existencia FROM producto_existencias pe JOIN productos p ON p.id=pe.producto_id WHERE UPPER(TRIM(COALESCE(pe.sucursal,''))) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') AND (p.estado=1 OR pe.existencia<>0) AND UPPER(TRIM(pe.ubicacion)) LIKE ? GROUP BY p.id,p.codigo,p.descripcion,pe.ubicacion",['R'.$h['rack'].'N'.$h['nivel'].'Z%'])->fetchAll(PDO::FETCH_ASSOC);
-        return InventariosAreaController::ordenar($raw,(int)$h['rack'],(int)$h['nivel'],(int)$h['zona'],'todos');
+        $rows=InventariosAreaController::ordenar($raw,(int)$h['rack'],(int)$h['nivel'],(int)$h['zona'],'todos');
+        // Zero-stock additions outside the original scope are not countable new stock.
+        // Existing detail rows are preserved by the refresh loop; their reference falls back to zero.
+        $scope=[];
+        if(!empty($h['jornada_id']))foreach($this->run('SELECT producto_id,zona FROM inventarios_jornada_alcance WHERE jornada_id=? AND rack=? AND nivel=?',[$h['jornada_id'],$h['rack'],$h['nivel']])->fetchAll(PDO::FETCH_ASSOC) as $r)$scope[$r['producto_id'].':'.$r['zona']]=true;
+        return array_values(array_filter($rows,static fn($r)=>(int)$r['existencia']!==0||isset($scope[$r['id'].':'.$r['zona']])));
     }
     private function otroConteo(array $h,int $pid,int $zona): int {
         if(!$h['jornada_id'])return 0;
@@ -225,18 +262,20 @@ class InventariosBitacoraController {
             $j=(new InventariosControlController($this->db))->jornada($jid,true);if($j['cerrado_en']||$j['fusionada_en_id'])throw new DomainException('Jornada cerrada o integrada.');
             $h=$this->get($id,true);if((int)$h['jornada_id']!==$jid||!in_array($h['estado'],['EN_PROCESO','FINALIZADO'],true))throw new DomainException('Conteo no disponible.');
             $r=$this->run('SELECT *, IF(reserva_hasta>NOW(),1,0) vigente FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
-            if(!$r||!(int)$r['encontrado_fisico']||(int)$r['revision_fila']!==$revision)throw new DomainException('Solo se pueden eliminar ubicaciones encontradas; la fila pudo cambiar. Recarga.');
+            if(!$r||(int)$r['revision_fila']!==$revision)throw new DomainException('La fila no existe o pudo cambiar. Recarga.');
+            $auto=isset($this->incorporacionesAutomaticas([$r])[(string)$r['id']]);
+            if(!(int)$r['encontrado_fisico']&&!$auto)throw new DomainException('No hay evidencia de que la ubicación se incorporó durante el inventario.');
             if($r['vigente'])throw new DomainException('Hay una reserva activa. Libera primero el producto.');
             if((int)$r['existencia']!==0||(int)($r['existencia_inicial']??0)!==0)throw new DomainException('La ubicación tiene existencia registrada o histórica. No se puede eliminar.');
-            $raw=$this->run("SELECT ubicacion FROM producto_existencias WHERE producto_id=? AND UPPER(TRIM(sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') FOR UPDATE",[$r['producto_id']])->fetchAll(PDO::FETCH_COLUMN);
-            foreach($raw as $loc)if(preg_match('/^R(\d+)N(\d+)Z(\d+)(?:\s*-\s*.+)?$/i',trim((string)$loc),$m)&&(int)$m[1]===(int)$r['rack']&&(int)$m[2]===(int)$r['nivel']&&(int)$m[3]===(int)$r['zona'])throw new DomainException('La ubicación ya existe en bodega. No se puede eliminar desde inventarios.');
+            $raw=$this->run("SELECT ubicacion,existencia FROM producto_existencias WHERE producto_id=? AND UPPER(TRIM(sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') FOR UPDATE",[$r['producto_id']])->fetchAll(PDO::FETCH_ASSOC);
+            foreach($raw as $official)if(preg_match('/^R(\d+)N(\d+)Z(\d+)(?:\s*-\s*.+)?$/i',trim((string)$official['ubicacion']),$m)&&(int)$m[1]===(int)$r['rack']&&(int)$m[2]===(int)$r['nivel']&&(int)$m[3]===(int)$r['zona']&&(!$auto||$official['existencia']===null||(int)$official['existencia']!==0))throw new DomainException('La ubicación oficial está protegida. No se puede eliminar desde inventarios.');
             if($this->run('SELECT 1 FROM inventarios_jornada_alcance WHERE jornada_id=? AND producto_id=? AND rack=? AND nivel=? AND zona=? LIMIT 1',[$jid,$r['producto_id'],$r['rack'],$r['nivel'],$r['zona']])->fetchColumn())throw new DomainException('La ubicación pertenece al alcance original.');
             if($this->run('SELECT 1 FROM inventarios_pendientes_localizacion WHERE detalle_id=?',[$detalle])->fetchColumn())throw new DomainException('Tiene un expediente de revisión. Resuélvelo antes de eliminar.');
             if($this->run('SELECT 1 FROM inventarios_justificaciones WHERE jornada_id=? AND producto_id=? LIMIT 1',[$jid,$r['producto_id']])->fetchColumn())throw new DomainException('El producto tiene una justificación registrada. Requiere revisión administrativa.');
             if($this->run("SELECT 1 FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.estado<>'CANCELADO' AND d.producto_id=? AND d.rack=? AND d.nivel=? AND d.zona=? AND d.id<>? LIMIT 1",[$jid,$r['producto_id'],$r['rack'],$r['nivel'],$r['zona'],$detalle])->fetchColumn())throw new DomainException('Hay otro conteo de esa ubicación.');
             if($this->run("SELECT 1 FROM auditoria_movimientos WHERE almacen_id=1 AND accion='LOCALIZAR_DIFERENCIA' AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.jornada_id'))=? AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.origen_detalle'))=? LIMIT 1",[(string)$jid,(string)$detalle])->fetchColumn())throw new DomainException('Esta fila es origen de otra localización. Revísala primero.');
             if($h['estado']==='FINALIZADO'&&(int)$this->run('SELECT COUNT(*) FROM inventarios_area_detalle WHERE inventario_id=?',[$id])->fetchColumn()<=1)throw new DomainException('No se puede dejar vacío un conteo finalizado.');
-            unset($r['reserva_token']);auditInventarios($this->db,$u,'Virtual','ELIMINAR_UBICACION_ERRONEA','inventario_area',$id,'Retiró una ubicación encontrada por error: '.$r['codigo'],$r,null,['detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$jid,'motivo'=>$motivo]);
+            unset($r['reserva_token']);auditInventarios($this->db,$u,'Virtual','ELIMINAR_UBICACION_ERRONEA','inventario_area',$id,'Retiró una ubicación incorporada por error: '.$r['codigo'],$r,null,['detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$jid,'motivo'=>$motivo]);
             $this->run('DELETE FROM inventarios_area_detalle WHERE id=? AND inventario_id=?',[$detalle,$id]);
             $this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);$this->log($id,$u,'ELIMINAR_UBICACION_ERRONEA');$this->db->commit();
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
