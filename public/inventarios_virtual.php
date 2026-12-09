@@ -201,12 +201,12 @@ function actualizar(){const rack=+r.value;for(const o of n.options)o.disabled=+o
  <div class="iv-locate-body">
   <strong id="ivLocateProduct" class="iv-locate-product"></strong><small id="ivLocateCode"></small>
   <div class="iv-locate-grid two"><div class="iv-locate-metric"><small>Ubicación original</small><strong id="ivLocateOrigin">—</strong></div><div class="iv-locate-metric"><small>Piezas faltantes en ubicación</small><strong class="iv-locate-red" id="ivLocateMissing">—</strong></div></div>
-  <p id="ivLocateZeroNote" class="iv-locate-alert" hidden>La ubicación original tiene cero piezas registradas y verificadas. Se registrará la cantidad física en el destino sin asumir que existe un faltante en el origen ni modificar el stock de bodega. Revisa todas las ubicaciones antes de guardar.</p><h3>¿Dónde encontraste la mercancía?</h3>
+  <p id="ivLocateZeroNote" class="iv-locate-alert" hidden>La ubicación original tiene 0 piezas. Puedes localizar la mercancía en otra ubicación normalmente. Se consultará el destino antes de guardar; no se modificará el stock de bodega.</p><h3>¿Dónde encontraste la mercancía?</h3>
   <div class="iv-locate-grid three"><label>Rack<select id="ivLocateRack"><option value="">Seleccionar</option><?php for($i=1;$i<=9;$i++):?><option value="<?= $i ?>">Rack <?= $i ?></option><?php endfor;?></select></label><label>Nivel<select id="ivLocateLevel"><option value="">Seleccionar</option><?php for($i=1;$i<=3;$i++):?><option value="<?= $i ?>">Nivel <?= $i ?></option><?php endfor;?></select></label><label>Zona<select id="ivLocateZone"><option value="">Seleccionar</option></select></label></div>
   <button type="button" id="ivLocateCheck" class="iv-locate-secondary">Consultar ubicaciones y destino</button>
   <div id="ivLocatePreview" aria-live="polite"></div>
   <label>Cantidad física total encontrada en esa ubicación<input id="ivLocateQty" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="10" placeholder="Escribe la cantidad que verificaste" autocomplete="off"></label>
-  <div class="iv-locate-summary"><div><span>Faltante original</span><b id="ivLocateOriginal">—</b></div><div><span>Excedente de ubicación destino</span><b id="ivLocateFound">—</b></div><div><span>Diferencia combinada de ambas ubicaciones</span><strong id="ivLocateBalance">—</strong></div></div>
+  <div class="iv-locate-summary"><div><span>Faltante original</span><b id="ivLocateOriginal">—</b></div><div><span>Diferencia de ubicación destino</span><b id="ivLocateFound">—</b></div><div><span>Diferencia combinada de ambas ubicaciones</span><strong id="ivLocateBalance">—</strong></div></div>
   <label class="iv-locate-confirm"><input type="checkbox" id="ivLocateConfirm"> Confirmo que conté físicamente todas las piezas de esta ubicación y que no fueron contabilizadas anteriormente.</label>
   <button type="button" id="ivLocateSave" class="iv-locate-primary" disabled>Registrar mercancía localizada</button><p id="ivLocateStatus" role="status" aria-live="polite"></p>
  </div>
@@ -233,7 +233,7 @@ function actualizar(){const rack=+r.value;for(const o of n.options)o.disabled=+o
 <button id="ivResetSave" type="button" class="iv-locate-primary" disabled>Reiniciar y dejar pendiente</button><p id="ivResetStatus" role="status" aria-live="polite"></p></div></dialog>
 <style>.iv-reset-row-btn{display:block;margin:6px auto 0;max-width:100%;white-space:normal;border:1px solid #d97706!important;background:white!important;color:#92400e!important;border-radius:8px;padding:9px 12px;font-weight:700;font-size:12px;cursor:pointer}.iv-reset-row-btn[hidden]{display:none!important}.iv-reset-row-btn:disabled{opacity:.5;cursor:not-allowed}#ivResetReason{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #b9cadd;border-radius:8px;padding:10px;font:inherit;resize:vertical}@media print{.iv-reset-row-btn,#ivResetDialog{display:none!important}}</style>
 <?php endif;?>
-<script>window.ivConfig=<?= json_encode(['id'=>(int)$id,'csrf'=>$csrf,'version'=>(int)$h['version'],'jornada'=>(int)$h['jornada_id'],'admin'=>($u['rol']??'')==='ADMINISTRADOR'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script><script src="assets/js/inventarios_colaborativos.js?v=17-modal-unico-ausencia" defer></script><?php endif;?>
+<script>window.ivConfig=<?= json_encode(['id'=>(int)$id,'csrf'=>$csrf,'version'=>(int)$h['version'],'jornada'=>(int)$h['jornada_id'],'admin'=>($u['rol']??'')==='ADMINISTRADOR'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script><script src="assets/js/inventarios_colaborativos.js?v=18-localizacion-cero-consulta" defer></script><?php endif;?>
 
 <?php if($view!=='imprimir'):?>
 <style>
