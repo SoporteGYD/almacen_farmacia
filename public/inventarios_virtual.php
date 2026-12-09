@@ -191,9 +191,9 @@ function actualizar(){const rack=+r.value;for(const o of n.options)o.disabled=+o
 <div class="iv-locate-body">
 <strong id="ivAbsentProduct" class="iv-locate-product"></strong><small id="ivAbsentCode"></small>
 <div class="iv-locate-grid two"><div class="iv-locate-metric"><small>Ubicación original</small><strong id="ivAbsentOrigin">—</strong></div><div class="iv-locate-metric"><small>Existencia registrada</small><strong id="ivAbsentStock">—</strong></div></div>
-<h3>¿Dónde se encuentra la mercancía?</h3>
-<div class="iv-absent-options"><label><input type="radio" name="ivAbsentOption" value="known" checked><span>Encontrada en otra ubicación.</span></label><label><input type="radio" name="ivAbsentOption" value="unknown"><span>Todavía no sabemos dónde se encuentra.</span></label></div>
-<p class="iv-locate-alert">Se guardará 0 únicamente en la ubicación original. Si conoces la ubicación real, a continuación podrás consultarla y registrar su cantidad física total sin duplicar piezas.</p>
+<div id="ivAbsentOptions"><h3 style="margin-bottom:10px">¿Dónde se encuentra la mercancía?</h3>
+<div class="iv-absent-options"><label><input type="radio" name="ivAbsentOption" value="known" checked><span>Encontrada en otra ubicación.</span></label><label><input type="radio" name="ivAbsentOption" value="unknown"><span>Todavía no sabemos dónde se encuentra.</span></label></div></div>
+<p id="ivAbsentExplanation" class="iv-locate-alert">Se guardará 0 únicamente en la ubicación original. Si conoces la ubicación real, a continuación podrás consultarla y registrar su cantidad física total sin duplicar piezas.</p>
 <label class="iv-locate-confirm"><input type="checkbox" id="ivAbsentConfirm"> Confirmo que verifiqué físicamente la ubicación original y no contiene piezas de este producto.</label>
 <button type="button" id="ivAbsentSave" class="iv-locate-primary" disabled>Guardar y continuar conteo</button><p id="ivAbsentStatus" role="status" aria-live="polite"></p>
 </div></dialog><dialog id="ivLocateDialog" class="iv-locate-dialog" aria-labelledby="ivLocateTitle">
@@ -233,7 +233,7 @@ function actualizar(){const rack=+r.value;for(const o of n.options)o.disabled=+o
 <button id="ivResetSave" type="button" class="iv-locate-primary" disabled>Reiniciar y dejar pendiente</button><p id="ivResetStatus" role="status" aria-live="polite"></p></div></dialog>
 <style>.iv-reset-row-btn{display:block;margin:6px auto 0;max-width:100%;white-space:normal;border:1px solid #d97706!important;background:white!important;color:#92400e!important;border-radius:8px;padding:9px 12px;font-weight:700;font-size:12px;cursor:pointer}.iv-reset-row-btn[hidden]{display:none!important}.iv-reset-row-btn:disabled{opacity:.5;cursor:not-allowed}#ivResetReason{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #b9cadd;border-radius:8px;padding:10px;font:inherit;resize:vertical}@media print{.iv-reset-row-btn,#ivResetDialog{display:none!important}}</style>
 <?php endif;?>
-<script>window.ivConfig=<?= json_encode(['id'=>(int)$id,'csrf'=>$csrf,'version'=>(int)$h['version'],'jornada'=>(int)$h['jornada_id'],'admin'=>($u['rol']??'')==='ADMINISTRADOR'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script><script src="assets/js/inventarios_colaborativos.js?v=14-incorporacion-auditada" defer></script><?php endif;?>
+<script>window.ivConfig=<?= json_encode(['id'=>(int)$id,'csrf'=>$csrf,'version'=>(int)$h['version'],'jornada'=>(int)$h['jornada_id'],'admin'=>($u['rol']??'')==='ADMINISTRADOR'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script><script src="assets/js/inventarios_colaborativos.js?v=15-ausencia-stock-cero" defer></script><?php endif;?>
 
 <?php if($view!=='imprimir'):?>
 <style>
