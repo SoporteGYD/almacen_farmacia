@@ -21,6 +21,22 @@ function inventariosReporteObservaciones(array $p): array {
     $complete=$valid&&!$missing&&!$review&&empty($p['revision'])&&count($rows)===(int)($p['total']??0)&&(int)($p['capturados']??0)===(int)($p['total']??0)&&$sys===(int)$p['sistema']&&$physical===(int)$p['fisico'];
     // Compensación por distribución comprobada, incluso si el destino ya estaba registrado.
     $zero=$complete&&$sum===0&&$sys===$physical&&$positive&&$negative;
+    // Allocate only documented, verified opposite differences, once per source budget.
+    $allocation=[];$budget=[];
+    foreach($ids as $id=>$r)if(empty($r['revision'])&&($r['diferencia']??0)<0&&($r['fisico_conciliado']??null)!==null&&($r['pendiente_estado']??'')!=='RECONTEO')$budget[$id]=-(int)$r['diferencia'];
+    if($valid){ksort($ids);foreach($ids as $id=>$r){
+        $link=$r['localizacion']??null;
+        if(!$link&&!empty($r['encontrado_fisico'])){
+            $candidates=array_filter($ids,fn($x)=>($x['producto_id']??null)===($r['producto_id']??null)&&($x['ronda']??null)===($r['ronda']??null)&&empty($x['revision'])&&($x['diferencia']??0)<0&&($x['pendiente_estado']??'')!=='RECONTEO');
+            if(count($candidates)===1)$link=['origen'=>(int)array_key_first($candidates),'cantidad'=>(int)$r['fisico'],'producto'=>(int)$r['producto_id'],'inferido'=>true];
+        }
+        $origin=(int)($link['origen']??0);$source=$ids[$origin]??null;$d=(int)($r['diferencia']??0);
+        if(!$source||$origin===$id||empty($r['encontrado_fisico'])||!empty($r['revision'])||($r['pendiente_estado']??'')==='RECONTEO'||$d<=0||($r['fisico_conciliado']??null)===null||($link['cantidad']??null)!==(int)$r['fisico']||($link['producto']??null)!==(int)($r['producto_id']??0)||($source['producto_id']??null)!==($r['producto_id']??null)||($source['ronda']??null)!==($r['ronda']??null)||$d!==(int)$r['fisico_conciliado']-(int)$r['sistema']||!isset($budget[$origin]))continue;
+        if((int)$source['diferencia']!==(int)$source['fisico_conciliado']-(int)$source['sistema'])continue;
+        $n=min($d,$budget[$origin]);if($n<=0)continue;$budget[$origin]-=$n;
+        $allocation[$id][]=['cantidad'=>$n,'otro'=>inventariosReporteUbicacion($source),'signo'=>1,'inferido'=>!empty($link['inferido'])];
+        $allocation[$origin][]=['cantidad'=>$n,'otro'=>inventariosReporteUbicacion($r),'signo'=>-1,'inferido'=>!empty($link['inferido'])];
+    }}
     $out=[];
     foreach($ids as $id=>$r){
         $d=$r['diferencia']??null;$loc=inventariosReporteUbicacion($r);$pending=in_array($r['pendiente_estado']??'',['PENDIENTE','RECONTEO'],true);
@@ -44,7 +60,18 @@ function inventariosReporteObservaciones(array $p): array {
             $note='Diferencia de esta ubicación: '.((int)$d>0?'+':'').$d.' piezas. En toda la bodega: '.($sum<0?'faltan ':($sum>0?'sobran ':'cuadran ')).number_format(abs($sum)).' piezas ('.($sum>0?'+':'').$sum.').';
             if((int)($p['finalizados']??0)<(int)$p['total'])$note.=' Resultado preliminar; hay conteos abiertos.';
         }
-        $out[$id]=['diferencia'=>$diff,'sistema'=>$r['sistema'],'fisico'=>$r['fisico'],'fisico_conciliado'=>$r['fisico_conciliado']??null,'nota'=>trim($note),'estado'=>$status,'completo'=>$complete,'ubicaciones_pendientes'=>array_values(array_unique(array_merge($missing,$review))),'otras_ubicaciones'=>array_values(array_filter(array_keys($locations),fn($x)=>$x!==$loc))];
+        $reportSystem=null;$reportPhysical=null;
+        if(isset($allocation[$id])){
+            $offset=0;$notes=[];foreach($allocation[$id] as $a){$offset+=$a['signo']*$a['cantidad'];$notes[]=number_format($a['cantidad']).' piezas '.($a['signo']>0?(!empty($a['inferido'])?'encontradas aquí; compensan la diferencia verificada de ':'registradas en ').$a['otro'].(!empty($a['inferido'])?'':' y encontradas aquí'):(!empty($a['inferido'])?'compensadas con mercancía encontrada en ':'encontradas en ').$a['otro']).'.';}
+            $reportSystem=(int)$r['sistema']+$offset;$reportPhysical=(int)$r['fisico_conciliado'];
+            $diff=$reportPhysical-$reportSystem;$status=$diff===0?'conciliado':'revision';
+            $note=implode(' ',$notes).' Sistema original en esta ubicación: '.number_format((int)$r['sistema']).'. Referencia redistribuida solo para el reporte. '.($diff===0?'Ubicación cuadrada.':'Diferencia restante: '.($diff>0?'+':'').$diff.' piezas.');
+            if($missing)$note.=' Falta contar: '.implode(', ',$missing).'.';
+            if($review)$note.=' Falta reverificar: '.implode(', ',array_unique($review)).'.';
+            if(!$complete)$note.=' Resultado general aún pendiente.';
+            if($pending)$note.=' Expediente de revisión aún abierto.';
+        }
+        $out[$id]=['sistema_reporte'=>$reportSystem,'fisico_reporte'=>$reportPhysical,'diferencia'=>$diff,'sistema'=>$r['sistema'],'fisico'=>$r['fisico'],'fisico_conciliado'=>$r['fisico_conciliado']??null,'nota'=>trim($note),'movimientos'=>$r['movimientos']??[],'revision'=>$r['revision']??'','estado'=>$status,'completo'=>$complete,'ubicaciones_pendientes'=>array_values(array_unique(array_merge($missing,$review))),'otras_ubicaciones'=>array_values(array_filter(array_keys($locations),fn($x)=>$x!==$loc))];
     }
     return $out;
 }
