@@ -43,7 +43,7 @@ function inventariosReporteObservaciones(array $p): array {
         $note='';$status='normal';$diff=$d;
         if($zero&&$d!==null&&(int)$d!==0){
             $diff=0;$status='conciliado';
-             $note='Existencia general correcta: '.number_format($sys).' piezas en sistema y '.number_format($physical).' verificadas. '.((int)$d<0?'Mercancía compensada en: '.implode(', ',$positive):'Compensa faltantes en: '.implode(', ',$negative)).'. Diferencia original: '.((int)$d>0?'+':'').$d.'.';
+             $note='Existencia general correcta: '.number_format($sys).' piezas en sistema y '.number_format($physical).' verificadas. '.((int)$d<0?'Se encontraron piezas en otras ubicaciones: '.implode(', ',$positive):'Se encontraron piezas adicionales aquí; las ubicaciones con menos piezas de las registradas son: '.implode(', ',$negative)).'. Diferencia original: '.((int)$d>0?'+':'').$d.'.';
             if(!empty($p['pendientes_localizacion']))$note.=' Expediente de revisión aún abierto.';
             if((int)($p['finalizados']??0)<(int)$p['total'])$note.=' Conteo de destino aún abierto.';
         }elseif($d===null||((int)$d!==0&&!$complete)||$pending){
@@ -62,7 +62,14 @@ function inventariosReporteObservaciones(array $p): array {
         }
         $reportSystem=null;$reportPhysical=null;
         if(isset($allocation[$id])){
-            $offset=0;$notes=[];foreach($allocation[$id] as $a){$offset+=$a['signo']*$a['cantidad'];$notes[]=number_format($a['cantidad']).' piezas '.($a['signo']>0?(!empty($a['inferido'])?'encontradas aquí; compensan la diferencia verificada de ':'registradas en ').$a['otro'].(!empty($a['inferido'])?'':' y encontradas aquí'):(!empty($a['inferido'])?'compensadas con mercancía encontrada en ':'encontradas en ').$a['otro']).'.';}
+            $offset=0;$notes=[];foreach($allocation[$id] as $a){
+                $offset+=$a['signo']*$a['cantidad'];$n=number_format($a['cantidad']);
+                if($a['signo']>0){
+                    $notes[]=$n.' piezas se encontraron físicamente en '.$loc.(!empty($a['inferido'])?'; la ubicación registrada '.$a['otro'].' presenta una diferencia verificada de la misma mercancía, pero el origen no está vinculado directamente.':' y no en '.$a['otro'].', donde estaban registradas en el sistema.');
+                }else{
+                    $notes[]=$n.' piezas se encontraron físicamente en '.$a['otro'].' y no en '.$loc.(!empty($a['inferido'])?'; la relación con esta ubicación es indicativa.':', donde estaban registradas en el sistema.');
+                }
+            }
             $reportSystem=(int)$r['sistema']+$offset;$reportPhysical=(int)$r['fisico_conciliado'];
             $diff=$reportPhysical-$reportSystem;$status=$diff===0?'conciliado':'revision';
             $note=implode(' ',$notes).' Sistema original en esta ubicación: '.number_format((int)$r['sistema']).'. Referencia redistribuida solo para el reporte. '.($diff===0?'Ubicación cuadrada.':'Diferencia restante: '.($diff>0?'+':'').$diff.' piezas.');
