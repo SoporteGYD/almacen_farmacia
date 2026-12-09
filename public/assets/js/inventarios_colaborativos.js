@@ -21,6 +21,7 @@ function update(){let filled=0,eq=0,plus=0,minus=0,saved=0;const team=new Map();
  if(!r.dirty&&!r.reverify&&r.conc?.movimientos?.length){const t=document.createElement('div');t.style.color='#137047';t.textContent='Físico conciliado: '+r.conc.fisico_conciliado;info.append(t);}
  if(r.locateBtn){r.locateBtn.hidden=!(r.base!==null&&!r.dirty&&!r.reverify&&r.conc?.diferencia<0);r.locateBtn.disabled=!ready||closed||finalizing||!!(r.owner&&!r.mine);}
  if(r.pendingBtn){r.pendingBtn.hidden=!(r.base!==null&&!r.dirty&&(r.conc?.diferencia!==0||r.reverify));r.pendingBtn.disabled=!ready||closed||!!r.owner||r.mine||finalizing||['PENDIENTE','RECONTEO'].includes(r.pendiente);r.pendingBtn.textContent=['PENDIENTE','RECONTEO'].includes(r.pendiente)?'En pendientes de revisión':'Enviar a pendientes de localización';}
+ if(r.deleteBtn){r.deleteBtn.hidden=!r.found||Number(r.tr.dataset.stock)!==0;r.deleteBtn.disabled=!ready||closed||finalizing||!!r.owner||r.mine||r.dirty;}
  if(r.resetBtn){r.resetBtn.hidden=r.base===null&&!r.owner&&!r.mine;r.resetBtn.disabled=!ready||closed||finalizing||resetBusy;}
  if(r.absentBtn){r.absentBtn.hidden=!(r.base===null&&!r.dirty&&Number(r.tr.dataset.stock)>0);r.absentBtn.disabled=!ready||closed||finalizing||!!(r.owner&&!r.mine)||absentBusy;}
  r.tr.style.display=$('ivPendingOnly').checked&&r.base!==null&&!r.reverify&&!r.mine&&!r.dirty?'none':'';
@@ -36,6 +37,7 @@ async function api(accion,extra={}){
 function apply(data,sent=new Map()){
  version=data.version;closed=data.estado!=='EN_PROCESO';ready=true;
  if(Number(data.jornada_id)!==cfg.jornada){cfg.jornada=Number(data.jornada_id);report('El conteo fue reunido en otra jornada. Recarga cuando termines de guardar.');}
+ const present=new Set(data.filas.map(f=>String(f.id)));for(const [id,r] of rows){if(!present.has(id)){if(r.dirty)report('Se retiró una ubicación. Cantidad local no guardada: '+r.input.value+' · '+r.tr.querySelector('.iv-code').textContent);r.tr.remove();rows.delete(id);if(active===id)active=null;}}
  for(const f of data.filas){const r=rows.get(String(f.id))||addRow(f);const ack=sent.get(String(f.id));
   if(ack&&r.edit===ack.edit){r.dirty=false;}
   // A revoked reservation with a new revision and empty physical count must not be replayed.
@@ -109,6 +111,8 @@ if(cfg.admin&&resetDialog){$('ivResetReason').oninput=resetControls;$('ivResetCo
 function addResetButton(id,r){if(!cfg.admin||!resetDialog)return;const btn=document.createElement('button');btn.type='button';btn.className='iv-reset-row-btn';btn.textContent='↶ Reiniciar conteo de este producto';btn.hidden=true;btn.onclick=()=>openReset(id);r.tr.querySelector('.iv-physical').append(btn);r.resetBtn=btn;}
 function bindRow(id,r){
  addLocateButton(id,r);addAbsentButton(id,r);addResetButton(id,r);
+ if(cfg.admin){const b=document.createElement('button');b.type='button';b.className='iv-reset-row-btn';b.textContent='Eliminar ubicación errónea';b.hidden=true;r.tr.querySelector('.iv-physical').append(b);r.deleteBtn=b;b.onclick=()=>enqueue(async()=>{const motivo=prompt('Motivo para eliminar la ubicación creada por error:');if(!motivo?.trim()||!confirm('¿Eliminar solo este renglón? La captura quedará en auditoría.'))return;await api('eliminar_ubicacion_erronea',{detalle:id,revision:String(r.rev),motivo:motivo.trim()});apply(await api('estado'));report('Ubicación errónea retirada.');});}
+
  const pb=document.createElement('button');pb.type='button';pb.className='iv-reset-row-btn';pb.textContent='Enviar a pendientes de localización';pb.hidden=true;r.tr.querySelector('.iv-physical').append(pb);r.pendingBtn=pb;pb.onclick=()=>enqueue(async()=>{const motivo=prompt('Motivo para enviar a pendientes:','Mercancía por localizar o verificar');if(!motivo?.trim())return;await save();apply(await api('enviar_pendiente',{detalle:id,revision:String(r.rev),motivo:motivo.trim()}));report('Producto enviado a pendientes.');});
  r.input.addEventListener('input',()=>{if(!r.mine||closed)return;r.edit++;r.dirty=true;update();report(r.conflict?'Referencia modificada. Vuelve a verificar y confirma con Guardar y liberar.':'Cambios pendientes');if(!r.conflict)schedule();});
  r.tr.querySelector('.iv-claim').onclick=()=>enqueue(async()=>{

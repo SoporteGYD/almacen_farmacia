@@ -208,6 +208,39 @@ class InventariosBitacoraController {
         $like='%'.str_replace(['!','%','_'],['!!','!%','!_'],$texto).'%';
         return $this->run("SELECT id,codigo,codigo_barras,descripcion FROM productos WHERE codigo LIKE ? ESCAPE '!' OR codigo_barras LIKE ? ESCAPE '!' OR descripcion LIKE ? ESCAPE '!' ORDER BY descripcion,id LIMIT 30",[$like,$like,$like])->fetchAll(PDO::FETCH_ASSOC);
     }
+    // Read-only catalog lookup, independent of the selected count and its reservations.
+    public function consultaFlotante(int $pid,int $jornada): array {
+        if($pid<=0)throw new DomainException('Selecciona un producto.');
+        $p=$this->run('SELECT id,codigo,codigo_barras,descripcion,existencia_bodega FROM productos WHERE id=?',[$pid])->fetch(PDO::FETCH_ASSOC);
+        if(!$p)throw new DomainException('Producto no encontrado.');
+        $raw=$this->run("SELECT ubicacion, SUM(existencia) existencia FROM producto_existencias WHERE producto_id=? AND UPPER(TRIM(sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') GROUP BY ubicacion ORDER BY ubicacion",[$pid])->fetchAll(PDO::FETCH_ASSOC);
+        $counts=$jornada?$this->run("SELECT d.id,d.rack,d.nivel,d.zona,d.fisico,d.capturado_por,d.encontrado_fisico,d.reverificar,a.id conteo_id,a.conteo ronda,a.estado FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO' AND d.producto_id=? ORDER BY d.rack,d.nivel,d.zona,a.conteo DESC",[$jornada,$pid])->fetchAll(PDO::FETCH_ASSOC):[];
+        return ['producto'=>$p,'ubicaciones'=>$raw,'total'=>array_sum(array_column($raw,'existencia')),'capturas'=>$counts];
+    }
+    public function eliminarUbicacionErronea(int $id,int $detalle,int $revision,array $u,string $motivo): void {
+        if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Solo el administrador puede eliminar ubicaciones erróneas.');
+        $motivo=trim($motivo);if($motivo===''||strlen($motivo)>500)throw new DomainException('Indica el motivo (máximo 500 bytes).');
+        $this->db->beginTransaction();try{
+            $pre=$this->get($id);$jid=(int)$pre['jornada_id'];if(!$jid)throw new DomainException('Conteo sin jornada.');
+            $j=(new InventariosControlController($this->db))->jornada($jid,true);if($j['cerrado_en']||$j['fusionada_en_id'])throw new DomainException('Jornada cerrada o integrada.');
+            $h=$this->get($id,true);if((int)$h['jornada_id']!==$jid||!in_array($h['estado'],['EN_PROCESO','FINALIZADO'],true))throw new DomainException('Conteo no disponible.');
+            $r=$this->run('SELECT *, IF(reserva_hasta>NOW(),1,0) vigente FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
+            if(!$r||!(int)$r['encontrado_fisico']||(int)$r['revision_fila']!==$revision)throw new DomainException('Solo se pueden eliminar ubicaciones encontradas; la fila pudo cambiar. Recarga.');
+            if($r['vigente'])throw new DomainException('Hay una reserva activa. Libera primero el producto.');
+            if((int)$r['existencia']!==0||(int)($r['existencia_inicial']??0)!==0)throw new DomainException('La ubicación tiene existencia registrada o histórica. No se puede eliminar.');
+            $raw=$this->run("SELECT ubicacion FROM producto_existencias WHERE producto_id=? AND UPPER(TRIM(sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') FOR UPDATE",[$r['producto_id']])->fetchAll(PDO::FETCH_COLUMN);
+            foreach($raw as $loc)if(preg_match('/^R(\d+)N(\d+)Z(\d+)(?:\s*-\s*.+)?$/i',trim((string)$loc),$m)&&(int)$m[1]===(int)$r['rack']&&(int)$m[2]===(int)$r['nivel']&&(int)$m[3]===(int)$r['zona'])throw new DomainException('La ubicación ya existe en bodega. No se puede eliminar desde inventarios.');
+            if($this->run('SELECT 1 FROM inventarios_jornada_alcance WHERE jornada_id=? AND producto_id=? AND rack=? AND nivel=? AND zona=? LIMIT 1',[$jid,$r['producto_id'],$r['rack'],$r['nivel'],$r['zona']])->fetchColumn())throw new DomainException('La ubicación pertenece al alcance original.');
+            if($this->run('SELECT 1 FROM inventarios_pendientes_localizacion WHERE detalle_id=?',[$detalle])->fetchColumn())throw new DomainException('Tiene un expediente de revisión. Resuélvelo antes de eliminar.');
+            if($this->run('SELECT 1 FROM inventarios_justificaciones WHERE jornada_id=? AND producto_id=? LIMIT 1',[$jid,$r['producto_id']])->fetchColumn())throw new DomainException('El producto tiene una justificación registrada. Requiere revisión administrativa.');
+            if($this->run("SELECT 1 FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.estado<>'CANCELADO' AND d.producto_id=? AND d.rack=? AND d.nivel=? AND d.zona=? AND d.id<>? LIMIT 1",[$jid,$r['producto_id'],$r['rack'],$r['nivel'],$r['zona'],$detalle])->fetchColumn())throw new DomainException('Hay otro conteo de esa ubicación.');
+            if($this->run("SELECT 1 FROM auditoria_movimientos WHERE almacen_id=1 AND accion='LOCALIZAR_DIFERENCIA' AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.jornada_id'))=? AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.origen_detalle'))=? LIMIT 1",[(string)$jid,(string)$detalle])->fetchColumn())throw new DomainException('Esta fila es origen de otra localización. Revísala primero.');
+            if($h['estado']==='FINALIZADO'&&(int)$this->run('SELECT COUNT(*) FROM inventarios_area_detalle WHERE inventario_id=?',[$id])->fetchColumn()<=1)throw new DomainException('No se puede dejar vacío un conteo finalizado.');
+            unset($r['reserva_token']);auditInventarios($this->db,$u,'Virtual','ELIMINAR_UBICACION_ERRONEA','inventario_area',$id,'Retiró una ubicación encontrada por error: '.$r['codigo'],$r,null,['detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$jid,'motivo'=>$motivo]);
+            $this->run('DELETE FROM inventarios_area_detalle WHERE id=? AND inventario_id=?',[$detalle,$id]);
+            $this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);$this->log($id,$u,'ELIMINAR_UBICACION_ERRONEA');$this->db->commit();
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
     private function validarZonaEncontrada(array $h,int $zona): void {
         $rack=(int)$h['rack'];$nivel=(int)$h['nivel'];$max=[1=>22,2=>20,3=>20,4=>16,5=>15,6=>22,7=>1,8=>1,9=>1];$min=$nivel===3&&in_array($rack,[4,5],true)?10:1;
         if($zona<$min||$zona>($max[$rack]??0)||((int)$h['zona']!==0&&(int)$h['zona']!==$zona))throw new DomainException('La zona debe pertenecer al conteo abierto. Abre el conteo de la ubicación real.');

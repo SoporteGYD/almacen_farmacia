@@ -72,7 +72,7 @@ function inventariosReporteObservaciones(array $p): array {
             }
             $reportSystem=(int)$r['sistema']+$offset;$reportPhysical=(int)$r['fisico_conciliado'];
             $diff=$reportPhysical-$reportSystem;$status=$diff===0?'conciliado':'revision';
-            $note=implode(' ',$notes).' Sistema original en esta ubicación: '.number_format((int)$r['sistema']).'. Referencia redistribuida solo para el reporte. '.($diff===0?'Ubicación cuadrada.':'Diferencia restante: '.($diff>0?'+':'').$diff.' piezas.');
+            $note=implode(' ',$notes).((int)$r['sistema']===0?' En el sistema aparecen 0 piezas en esta ubicación porque aún no se ha actualizado su ubicación registrada. La cantidad de sistema mostrada es una referencia únicamente para este reporte. ':' La cantidad registrada en esta ubicación es '.number_format((int)$r['sistema']).' piezas; la referencia del reporte refleja la mercancía localizada. ').($diff===0?'Ubicación cuadrada.':'Diferencia restante: '.($diff>0?'+':'').$diff.' piezas.');
             if($missing)$note.=' Falta contar: '.implode(', ',$missing).'.';
             if($review)$note.=' Falta reverificar: '.implode(', ',array_unique($review)).'.';
             if(!$complete)$note.=' Resultado general aún pendiente.';
