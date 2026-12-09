@@ -125,14 +125,15 @@ class InventariosBitacoraController {
         $this->db->beginTransaction();try{
             $h=$this->lockEditable($id);
             $r=$this->run('SELECT *, reserva_hasta>NOW() vigente FROM inventarios_area_detalle WHERE id=? AND inventario_id=? FOR UPDATE',[$detalle,$id])->fetch(PDO::FETCH_ASSOC);
-            if(!$r||$r['fisico']===null)throw new DomainException('La captura ya no existe o está pendiente. Actualiza.');
+            if(!$r||($r['fisico']===null&&!$r['vigente']))throw new DomainException('El producto ya está pendiente y libre. Actualiza.');
             if((int)$r['revision_fila']!==$revision)throw new DomainException('La captura cambió. Actualiza y revisa antes de reiniciar.');
-            if($r['vigente'])throw new DomainException('El producto está reservado. Guarda y libera la captura antes de reiniciar.');
-            $before=array_intersect_key($r,array_flip(['fisico','contado_en','capturado_por','capturado_usuario_id','existencia','existencia_al_contar','movimientos_conciliados_json','reverificar','revision_fila','encontrado_fisico']));
+            // El administrador puede revocar la reserva de este único renglón.
+            // save() exige la revisión y el token vigentes; una captura anterior queda invalidada.
+            $before=array_intersect_key($r,array_flip(['fisico','contado_en','capturado_por','capturado_usuario_id','existencia','existencia_al_contar','movimientos_conciliados_json','reverificar','revision_fila','encontrado_fisico','reserva_usuario_id','reserva_usuario','reserva_hasta']));
             $this->run('UPDATE inventarios_area_detalle SET fisico=NULL,contado_en=NULL,capturado_por=NULL,capturado_usuario_id=NULL,reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL,existencia_al_contar=NULL,movimientos_conciliados_json=NULL,reverificar=0,revision_fila=revision_fila+1 WHERE id=? AND inventario_id=?',[$detalle,$id]);
             $this->run('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$id]);
             $this->log($id,$u,'REINICIAR_FILA');
-            auditInventarios($this->db,$u,'Virtual','REINICIAR_FILA','inventario_area',$id,'Reinicio de captura '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],$before,['fisico'=>null,'revision_fila'=>$revision+1],['motivo'=>$motivo,'detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id'],'rack'=>$r['rack'],'nivel'=>$r['nivel'],'zona'=>$r['zona']]);
+            auditInventarios($this->db,$u,'Virtual','REINICIAR_FILA','inventario_area',$id,'Reinicio de captura '.$r['codigo'].' en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],$before,['fisico'=>null,'revision_fila'=>$revision+1,'reserva_usuario_id'=>null,'reserva_usuario'=>null,'reserva_hasta'=>null],['reserva_revocada'=>(bool)$r['vigente'],'motivo'=>$motivo,'detalle_id'=>$detalle,'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id'],'rack'=>$r['rack'],'nivel'=>$r['nivel'],'zona'=>$r['zona']]);
             $this->db->commit();return $this->estadoColaborativo($id,$token);
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }

@@ -15,12 +15,13 @@ function update(){let filled=0,eq=0,plus=0,minus=0,saved=0;const team=new Map();
  r.tr.querySelector('.iv-owner').textContent=r.mine?'En tu dispositivo':r.owner?'Contando: '+r.owner:r.base!==null?'Contado por: '+(r.who||'Registro anterior'):'Pendiente';
  const info=r.tr.querySelector('.iv-stock-change');info.replaceChildren();
  const msg=(r.found?'Producto encontrado físicamente. ':'')+(r.reverify?(r.conc?.revision||'Reverificación obligatoria.'):'');if(msg)info.append(document.createTextNode(msg));
+ if(r.resetNotice){const t=document.createElement('div');t.style.color='#a33b12';t.textContent=r.resetNotice;info.append(t);}
  if(r.contado){const t=document.createElement('div');t.textContent='Captura: '+r.contado;info.append(t);}
- for(const m of r.conc?.movimientos||[]){const line=document.createElement('div');line.style.cssText='margin-top:5px;padding:5px;border-radius:5px;background:#fff3db;color:#805000;overflow-wrap:anywhere';line.textContent=m.tipo+' de '+m.cantidad+' piezas · '+m.fecha+' · '+m.folio+(m.delta===null?' (por verificar)':'');info.append(line);}
+ for(const m of r.conc?.movimientos||[]){const line=document.createElement('div');line.style.cssText='margin-top:5px;padding:5px;border-radius:5px;background:#fff3db;color:#805000;overflow-wrap:anywhere';line.textContent=m.tipo+' de '+m.cantidad+' piezas · '+(m.tipo_documento||'Documento no identificado')+' · Registro: '+m.fecha+' · Folio: '+m.folio+(m.delta===null?' (por verificar)':'');info.append(line);}
  if(!r.dirty&&!r.reverify&&r.conc?.movimientos?.length){const t=document.createElement('div');t.style.color='#137047';t.textContent='Físico conciliado: '+r.conc.fisico_conciliado;info.append(t);}
  if(r.locateBtn){r.locateBtn.hidden=!(r.base!==null&&!r.dirty&&!r.reverify&&r.conc?.diferencia<0);r.locateBtn.disabled=!ready||closed||finalizing||!!(r.owner&&!r.mine);}
  if(r.pendingBtn){r.pendingBtn.hidden=!(r.base!==null&&!r.dirty&&(r.conc?.diferencia!==0||r.reverify));r.pendingBtn.disabled=!ready||closed||!!r.owner||r.mine||finalizing||['PENDIENTE','RECONTEO'].includes(r.pendiente);r.pendingBtn.textContent=['PENDIENTE','RECONTEO'].includes(r.pendiente)?'En pendientes de revisión':'Enviar a pendientes de localización';}
- if(r.resetBtn){r.resetBtn.hidden=r.base===null;r.resetBtn.disabled=!ready||closed||finalizing||!!r.owner||r.mine||r.dirty||resetBusy;}
+ if(r.resetBtn){r.resetBtn.hidden=r.base===null&&!r.owner&&!r.mine;r.resetBtn.disabled=!ready||closed||finalizing||resetBusy;}
  if(r.absentBtn){r.absentBtn.hidden=!(r.base===null&&!r.dirty&&Number(r.tr.dataset.stock)>0);r.absentBtn.disabled=!ready||closed||finalizing||!!(r.owner&&!r.mine)||absentBusy;}
  r.tr.style.display=$('ivPendingOnly').checked&&r.base!==null&&!r.reverify&&!r.mine&&!r.dirty?'none':'';
  }
@@ -36,7 +37,10 @@ function apply(data,sent=new Map()){
  version=data.version;closed=data.estado!=='EN_PROCESO';ready=true;
  if(Number(data.jornada_id)!==cfg.jornada){cfg.jornada=Number(data.jornada_id);report('El conteo fue reunido en otra jornada. Recarga cuando termines de guardar.');}
  for(const f of data.filas){const r=rows.get(String(f.id))||addRow(f);const ack=sent.get(String(f.id));
-  if(ack&&r.edit===ack.edit){r.dirty=false;} // Do not overwrite keystrokes made while a request was in flight.
+  if(ack&&r.edit===ack.edit){r.dirty=false;}
+  // A revoked reservation with a new revision and empty physical count must not be replayed.
+  if(!ack&&ready&&r.rev!==f.revision&&!f.mio&&f.fisico===null&&(r.mine||r.dirty)){const draft=r.input.value.trim();r.resetNotice='La captura fue reiniciada o invalidada. '+(draft?'Cantidad anterior en pantalla: '+draft+' (no guardada como nuevo conteo). ':'')+'Pulsa Tomar y vuelve a contar.';r.dirty=false;r.conflict=false;r.edit++;if(active===String(f.id))active=null;report(r.resetNotice);}
+  if(f.mio)r.resetNotice=null; // Do not overwrite keystrokes made while a request was in flight.
   if(r.dirty&&r.rev!==f.revision&&(!ack||f.reverificar||Number(r.tr.dataset.stock)!==Number(f.existencia))){r.conflict=true;}
   r.base=f.fisico;r.rev=f.revision;r.mine=f.mio;r.owner=f.ocupado;r.who=f.capturado_por;r.reverify=!!f.reverificar;r.found=!!f.encontrado;r.conc=f.conciliacion;r.contado=f.contado_en;r.pendiente=f.pendiente;
   if(!r.dirty){r.input.value=f.fisico??'';r.conflict=false;}
@@ -100,8 +104,8 @@ $('ivAbsentSave').onclick=()=>{if(absentBusy||!$('ivAbsentConfirm').checked)retu
 function addAbsentButton(id,r){const btn=document.createElement('button');btn.type='button';btn.className='iv-absent-row-btn';btn.textContent='No se encuentra en esta ubicación';btn.hidden=true;btn.onclick=()=>openAbsent(id);r.tr.querySelector('.iv-physical').append(btn);r.absentBtn=btn;}
 const resetDialog=$('ivResetDialog');let resetBusy=false,resetId=null,resetRevision=null;
 function resetControls(){if(!resetDialog)return;$('ivResetSave').disabled=resetBusy||closed||!$('ivResetConfirm').checked||!$('ivResetReason').value.trim();$('ivResetClose').disabled=resetBusy;$('ivResetReason').disabled=resetBusy;$('ivResetConfirm').disabled=resetBusy;}
-function openReset(id){const r=rows.get(id);if(!cfg.admin||!resetDialog||!ready||closed||!r||r.base===null||r.dirty||r.mine||r.owner)return;resetId=id;resetRevision=r.rev;$('ivResetProduct').textContent=r.tr.querySelector('.iv-desc').textContent;$('ivResetCode').textContent=r.tr.querySelector('.iv-code').textContent;$('ivResetLocation').textContent='R'+r.tr.querySelector('.iv-rack').textContent+'N'+r.tr.querySelector('.iv-level').textContent+'Z'+r.tr.querySelector('.iv-zone').textContent;$('ivResetPhysical').textContent=r.base;$('ivResetReason').value='';$('ivResetConfirm').checked=false;$('ivResetStatus').textContent='';resetControls();resetDialog.showModal();}
-if(cfg.admin&&resetDialog){$('ivResetReason').oninput=resetControls;$('ivResetConfirm').onchange=resetControls;$('ivResetClose').onclick=()=>{if(!resetBusy)resetDialog.close();};resetDialog.addEventListener('cancel',e=>{if(resetBusy)e.preventDefault();});$('ivResetSave').onclick=()=>{if(resetBusy||!$('ivResetConfirm').checked||!$('ivResetReason').value.trim())return;const id=resetId,rev=resetRevision,motivo=$('ivResetReason').value.trim();resetBusy=true;resetControls();update();enqueue(async()=>{try{const r=rows.get(id);if(!r||r.dirty||r.mine||r.owner||r.rev!==rev)throw Error('La captura cambió o está reservada. Cierra y vuelve a consultar.');apply(await api('reiniciar_fila',{detalle:id,revision:String(rev),motivo}));if(active===id)active=null;resetDialog.close();report('Producto reiniciado. Pulsa Tomar para volver a contar.');}catch(e){$('ivResetStatus').textContent=e.message;try{apply(await api('estado'));}catch(_){} }finally{resetBusy=false;resetControls();}});};}
+function openReset(id){const r=rows.get(id);if(!cfg.admin||!resetDialog||!ready||closed||!r||(r.base===null&&!r.owner&&!r.mine))return;resetId=id;resetRevision=r.rev;$('ivResetProduct').textContent=r.tr.querySelector('.iv-desc').textContent;$('ivResetCode').textContent=r.tr.querySelector('.iv-code').textContent;$('ivResetLocation').textContent='R'+r.tr.querySelector('.iv-rack').textContent+'N'+r.tr.querySelector('.iv-level').textContent+'Z'+r.tr.querySelector('.iv-zone').textContent;$('ivResetPhysical').textContent=r.base??'Sin captura guardada';$('ivResetReservation').textContent=r.owner?'Reserva activa de '+r.owner+'. Se liberará este producto; cualquier captura sin guardar deberá repetirse.':'No hay reserva activa.';$('ivResetReason').value='';$('ivResetConfirm').checked=false;$('ivResetStatus').textContent='';resetControls();resetDialog.showModal();}
+if(cfg.admin&&resetDialog){$('ivResetReason').oninput=resetControls;$('ivResetConfirm').onchange=resetControls;$('ivResetClose').onclick=()=>{if(!resetBusy)resetDialog.close();};resetDialog.addEventListener('cancel',e=>{if(resetBusy)e.preventDefault();});$('ivResetSave').onclick=()=>{if(resetBusy||!$('ivResetConfirm').checked||!$('ivResetReason').value.trim())return;const id=resetId,rev=resetRevision,motivo=$('ivResetReason').value.trim();resetBusy=true;resetControls();update();enqueue(async()=>{try{const r=rows.get(id);if(!r||r.rev!==rev)throw Error('La captura cambió. Cierra y vuelve a consultar.');apply(await api('reiniciar_fila',{detalle:id,revision:String(rev),motivo}));if(active===id)active=null;resetDialog.close();report('Producto reiniciado. Pulsa Tomar para volver a contar.');}catch(e){$('ivResetStatus').textContent=e.message;try{apply(await api('estado'));}catch(_){} }finally{resetBusy=false;resetControls();}});};}
 function addResetButton(id,r){if(!cfg.admin||!resetDialog)return;const btn=document.createElement('button');btn.type='button';btn.className='iv-reset-row-btn';btn.textContent='↶ Reiniciar conteo de este producto';btn.hidden=true;btn.onclick=()=>openReset(id);r.tr.querySelector('.iv-physical').append(btn);r.resetBtn=btn;}
 function bindRow(id,r){
  addLocateButton(id,r);addAbsentButton(id,r);addResetButton(id,r);
@@ -148,7 +152,18 @@ $('ivFoundZone').addEventListener('change',()=>{if(foundProduct)enqueue(()=>prev
 $('ivFoundConfirm').onchange=update;
 $('ivFound').onclick=()=>enqueue(async()=>{await save();if(!foundPreview||!$('ivFoundConfirm').checked)throw Error('Consulta y confirma las ubicaciones primero.');const p=foundPreview;try{const data=await api('encontrado',{producto_id:String(p.producto.id),zona_real:$('ivFoundZone').value,huella:p.huella});apply(data);const r=rows.get(String(data.seleccionado));clearPreview();$('ivFoundStatus').textContent='Producto localizado en la tabla. Pulsa Tomar o Corregir para contar.';if(r){$('ivPendingOnly').checked=false;update();r.tr.scrollIntoView({block:'center',behavior:'smooth'});}}catch(e){clearPreview();throw e;}});
 $('ivPendingOnly').onchange=update;
-async function takeNext(){if(closed)return;await save();if(active&&rows.get(active).mine){if(rows.get(active).dirty)throw Error('Termina la captura anterior.');apply(await api('liberar',{detalle:active}));active=null;}const data=await api('siguiente');apply(data);active=String(data.seleccionado);lastRenew=Date.now();const r=rows.get(active);if(r){r.tr.scrollIntoView({block:'center',behavior:'smooth'});r.input.focus();}report('Siguiente producto reservado.');}
+async function takeNext(){
+ if(closed)return;
+ try{
+  await save();
+  const prev=active?rows.get(active):null;
+  if(prev?.mine){if(prev.dirty)throw Error('Termina la captura anterior.');if(prev.base===null||prev.reverify){prev.input.focus();throw Error('Guarda una cantidad verificada antes de pasar al siguiente producto.');}apply(await api('liberar',{detalle:active}));}
+  active=null;
+  const data=await api('siguiente');apply(data);active=String(data.seleccionado);lastRenew=Date.now();const r=rows.get(active);
+  if(!r||!r.mine){active=null;throw Error('No se confirmó la reserva del siguiente producto. Vuelve a intentar.');}
+  r.tr.scrollIntoView({block:'center',behavior:'smooth'});r.input.focus();report('Siguiente producto reservado.');
+ }catch(e){try{apply(await api('estado'));}catch(_){}throw e;}
+}
 $('ivNext').onclick=$('ivNextBottom').onclick=()=>enqueue(takeNext);
 $('ivSave').onclick=()=>enqueue(()=>save());$('ivRefresh').onclick=()=>enqueue(()=>save('actualizar'));
 $('ivFinish').onclick=()=>{if(!confirm('¿Finalizar el conteo compartido? Ambos deben haber terminado.'))return;finalizing=true;update();enqueue(async()=>{try{await save('actualizar');if([...rows.values()].some(r=>r.base===null||r.reverify)||!rows.size)throw Error('Existen productos pendientes o por reverificar. Completa el conteo.');await save('finalizar');if(closed&&!Array.from(rows.values()).some(r=>r.dirty))location.reload();}finally{finalizing=false;}});};
