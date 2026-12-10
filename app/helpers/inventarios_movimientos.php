@@ -22,22 +22,26 @@ final class InventariosMovimientos {
         $result=['fisico_conciliado'=>$physical,'diferencia'=>$physical===null?null:$physical-$stock,'revision'=>'','movimientos'=>[],'neto'=>0];
         if($physical===null)return $result;
         if(!$t){$result['revision']='Sin hora individual de captura';$result['diferencia']=null;return $result;}
-        $location=(int)$r['rack'].':'.(int)$r['nivel'].':'.(int)$r['zona'];$net=0;$uncertain=false;$last='';
+        $location=(int)$r['rack'].':'.(int)$r['nivel'].':'.(int)$r['zona'];$net=0;$uncertain=false;$last='';$seen=[];
         foreach($moves as $m){
             $when=(string)$m['created_at'];$cancel=(string)($m['fecha_cancelacion']??'');
             if(max($when,$cancel)<$t)continue;
             $loc=self::location($m['ubicacion']);if($loc!==null&&$loc!==$location)continue;
             $kind=$m['tipo_movimiento'];$qty=(int)$m['cantidad'];
-            $valid=$loc!==null&&$when>$t&&empty($m['cancelado'])&&$cancel===''&&$qty>0&&in_array($kind,['ENTRADA','SALIDA'],true)&&!in_array(strtoupper((string)($m['tipo_operacion']??'')),['AJUSTE','TRASPASO','MERMA','DEVOLUCION'],true);
+            if(!empty($m['detalle_id'])){ $key=(string)$m['detalle_id']; if(isset($seen[$key])){$uncertain=true;continue;} $seen[$key]=true; }
+            $valid=$loc!==null&&$when>$t&&empty($m['cancelado'])&&$cancel===''&&$qty>0&&trim((string)($m['folio']??''))!==''&&in_array($kind,['ENTRADA','SALIDA'],true)&&!in_array(strtoupper((string)($m['tipo_operacion']??'')),['AJUSTE','MERMA','DEVOLUCION'],true);
             $delta=$valid?($kind==='SALIDA'?-$qty:$qty):null;
-            $result['movimientos'][]=['fecha'=>$when,'tipo'=>$kind,'cantidad'=>$qty,'folio'=>$m['folio'],'ubicacion'=>$m['ubicacion'],'delta'=>$delta,'cancelado'=>(int)$m['cancelado'],'fecha_cancelacion'=>$cancel,'usuario_id'=>(int)$m['usuario_id']];
+            $result['movimientos'][]=['fecha'=>$when,'tipo'=>$kind,'cantidad'=>$qty,'folio'=>$m['folio'],'tipo_documento'=>trim((string)($m['tipo_operacion']??'')),'ubicacion'=>$m['ubicacion'],'delta'=>$delta,'cancelado'=>(int)$m['cancelado'],'fecha_cancelacion'=>$cancel,'usuario_id'=>(int)$m['usuario_id']];
             if(!$valid){$uncertain=true;continue;}$net+=$delta;$last=max($last,$when);
         }
         $result['neto']=$net;$baseline=$r['existencia_al_contar']??null;
         if($uncertain)$result['revision']='Movimiento ambiguo, simultáneo o cancelado: reverificar';
         elseif($baseline===null){if($result['movimientos']||!empty($r['reverificar'])||$stock!==(int)$r['existencia']||($updated!==''&&$updated>=$t))$result['revision']='Captura anterior sin referencia verificable: reverificar';}
         elseif((int)$baseline+$net!==$stock||$physical+$net<0)$result['revision']='Los movimientos no explican completamente el cambio: reverificar';
-        elseif($updated!==''&&$updated>max($t,$last))$result['revision']='Ubicación modificada después del último movimiento: reverificar';
+        // El timestamp de la fila puede ser posterior al documento por la escritura de existencias.
+        // Con movimientos inequívocos y saldo exacto no se exige recuento solo por ese timestamp.
+        elseif(!$result['movimientos']&&!empty($r['reverificar']))$result['revision']='Reverificación pendiente sin movimiento comprobado';
+        elseif(!$result['movimientos']&&$updated!==''&&$updated>max($t,$last))$result['revision']='Ubicación modificada después del último movimiento: reverificar';
         if($result['revision']!==''){$result['fisico_conciliado']=null;$result['diferencia']=null;}else{$result['fisico_conciliado']=$physical+$net;$result['diferencia']=$physical+$net-$stock;}
         return $result;
     }
@@ -48,7 +52,11 @@ final class InventariosMovimientos {
         return ['fisico_conciliado'=>!empty($r['reverificar'])?null:$physical,'diferencia'=>$physical===null||!empty($r['reverificar'])?null:$physical-(int)$r['existencia'],'revision'=>!empty($r['reverificar'])?'Reverificación requerida':'','movimientos'=>[],'neto'=>0];
     }
     public static function text(array $a): string {
-        $parts=[];foreach($a['movimientos']??[] as $m)$parts[]=$m['tipo'].' de '.$m['cantidad'].' piezas · '.$m['fecha'].' · '.$m['folio'].(!empty($m['cancelado'])?' (cancelado)':'').($m['delta']===null?' (por verificar)':'');
+        $parts=[];foreach($a['movimientos']??[] as $m){
+            $doc=trim((string)($m['tipo_documento']??''));
+            $tipo=match($m['tipo']??''){'SALIDA'=>'Salida','ENTRADA'=>'Entrada',default=>(string)($m['tipo']??'Movimiento')};
+            $parts[]=$tipo.' de '.number_format((int)$m['cantidad']).' piezas · '.($doc!==''?$doc:'Documento no identificado').' · Registro: '.$m['fecha'].' · Folio: '.$m['folio'].(!empty($m['cancelado'])?' (cancelado)':'').(($m['delta']??null)===null?' (por verificar)':'');
+        }
         if(!empty($a['revision']))$parts[]=$a['revision'];elseif($parts)$parts[]='Físico conciliado: '.$a['fisico_conciliado'];return implode(' | ',$parts);
     }
 }

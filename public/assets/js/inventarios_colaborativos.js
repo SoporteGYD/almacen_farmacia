@@ -11,7 +11,7 @@ const canLocate=r=>!!r&&r.base!==null&&!r.dirty&&!r.reverify&&(r.conc?.diferenci
 function update(){let filled=0,eq=0,plus=0,minus=0,saved=0;const team=new Map();for(const r of rows.values()){
  const v=r.input.value.trim(),ok=valid(v),out=r.tr.querySelector('.iv-diff'),btn=r.tr.querySelector('.iv-claim');r.input.setAttribute('aria-invalid',String(v!==''&&!ok));out.className='iv-diff';
  if(ok){filled++;const d=r.dirty?Number(v)-Number(r.tr.dataset.stock):(r.conc?.diferencia??null);if(d===null||(!r.dirty&&r.reverify)){out.textContent='Por verificar';}else{out.textContent=(d>0?'+':'')+d;out.classList.add(d>0?'iv-positive':d<0?'iv-negative':'iv-equal');if(d>0)plus++;else if(d<0)minus++;else eq++;}}else out.textContent=v===''?'—':'Inválido';
- if(r.base!==null&&!r.reverify){saved++;const who=r.who||'Capturas anteriores';team.set(who,(team.get(who)||0)+1);}
+ if(r.base!==null){saved++;const who=r.who||'Capturas anteriores';team.set(who,(team.get(who)||0)+1);}
  r.input.readOnly=closed||finalizing||!r.mine;btn.disabled=!ready||closed||(!!r.owner&&!r.mine)||finalizing;btn.textContent=r.mine?'Guardar y liberar':r.owner?'En conteo':r.reverify?'Reverificar':r.base!==null?'Corregir':'Tomar';
  r.tr.querySelector('.iv-owner').textContent=r.mine?'En tu dispositivo':r.owner?'Contando: '+r.owner:r.base!==null?'Contado por: '+(r.who||'Registro anterior'):'Pendiente';
  const info=r.tr.querySelector('.iv-stock-change');info.replaceChildren();
@@ -27,7 +27,7 @@ function update(){let filled=0,eq=0,plus=0,minus=0,saved=0;const team=new Map();
  if(r.absentBtn){r.absentBtn.hidden=!(r.base===null&&!r.dirty);r.absentBtn.disabled=!ready||closed||finalizing||!!(r.owner&&!r.mine)||absentBusy;}
  r.tr.style.display=$('ivPendingOnly').checked&&r.base!==null&&!r.reverify&&!r.mine&&!r.dirty?'none':'';
  }
- $('ivProgress').textContent=filled+' / '+rows.size+' · '+[...rows.values()].filter(r=>r.reverify).length+' por reverificar';$('ivEqual').textContent=eq;$('ivPlus').textContent=plus;$('ivMinus').textContent=minus;$('ivSharedProgress').max=Math.max(1,rows.size);$('ivSharedProgress').value=saved;$('ivTeam').textContent=saved+' de '+rows.size+' guardados · '+(rows.size-saved)+' pendientes'+(team.size?' · '+[...team].map(([n,c])=>n+': '+c).join(' | '):'');
+ $('ivProgress').textContent=filled+' / '+rows.size+' · '+[...rows.values()].filter(r=>r.reverify).length+' por reverificar';$('ivEqual').textContent=eq;$('ivPlus').textContent=plus;$('ivMinus').textContent=minus;$('ivSharedProgress').max=Math.max(1,rows.size);$('ivSharedProgress').value=saved;$('ivTeam').textContent=saved+' de '+rows.size+' guardados · '+(rows.size-saved)+' sin captura'+(team.size?' · '+[...team].map(([n,c])=>n+': '+c).join(' | '):'');
  for(const id of ['ivSave','ivFinish','ivCancel','ivRefresh','ivNext','ivNextBottom','ivLookup'])$(id).disabled=!ready||closed||finalizing;
  $('ivFound').disabled=!ready||closed||finalizing||!foundPreview||!foundPreview.destino||foundPreview.duplicado||!$('ivFoundConfirm').checked;
 }
