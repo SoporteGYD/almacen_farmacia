@@ -172,7 +172,7 @@ $moduleCss='inventarios_virtual';include __DIR__.'/../app/views/layouts/header.p
       <div class="ia-signatures" aria-label="Firmas de verificación">
         <div class="ia-signature"><div class="ia-signature-line">C. Leonel Martinez Zamorano</div><strong>JEFE DE BODEGA</strong></div>
         <div class="ia-signature"><div class="ia-signature-line">Lic. Daniel Gamboa Guzmán</div><strong>JEFE DE INVENTARIOS</strong></div>
-        <div class="ia-signature"><div class="ia-signature-line">C. Karime Monserrat Pérez Farfán</div><strong>AUXILIAR DE BODEGA</strong></div>
+        <div class="ia-signature"><div class="ia-signature-line">C. Karyme Monserrat Pérez Farfán</div><strong>AUXILIAR DE BODEGA</strong></div>
         <div class="ia-signature"><div class="ia-signature-line">Ing. Diego Armando Martínez Pérez</div><strong>AUXILIAR DE INVENTARIOS</strong></div>
       </div>
 
