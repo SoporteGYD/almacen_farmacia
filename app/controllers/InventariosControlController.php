@@ -154,7 +154,7 @@ class InventariosControlController {
   $pending=$this->q("SELECT DISTINCT p.producto_id FROM inventarios_pendientes_localizacion p JOIN inventarios_area a ON a.id=p.inventario_id WHERE a.jornada_id=? AND a.estado<>'CANCELADO'",[$id])->fetchAll(PDO::FETCH_COLUMN);foreach($pending as $p)$inc[(int)$p]=true;
   $live=$this->live();
   foreach($scope as $r){$k=self::key($r);if(isset($by[$k]))continue; $hs=$levels[$r['rack'].':'.$r['nivel']]??[];
-   if(count($hs)!==1)continue;$h=$hs[0];if($h['estado']!=='FINALIZADO'||(int)$h['zona']!==0||(int)$h['conteo']!==1||$h['stock']!=='todos'||empty($h['finalizado_en']))continue;
+   if(count($hs)!==1){$out[$k]=$r+['folio'=>0,'motivo'=>$hs?'Hay varios conteos del nivel; revisar ronda y folio.':'No existe un conteo finalizado del nivel.'];continue;}$h=$hs[0];if($h['estado']!=='FINALIZADO'||(int)$h['zona']!==0||(int)$h['conteo']!==1||$h['stock']!=='todos'||empty($h['finalizado_en'])){$out[$k]=$r+['folio'=>(int)$h['id'],'motivo'=>'El nivel no tiene un primer conteo completo finalizado.'];continue;}
    $reason='';$pid=(int)$r['producto_id'];
    if(isset($inc[$pid]))$reason='Producto con incidencia o diferencia registrada';
    elseif(!isset($live[$k])||(int)$live[$k]['existencia']!==0)$reason='Ubicación oficial ausente o existencia distinta de cero';
@@ -179,6 +179,18 @@ class InventariosControlController {
    foreach(array_keys($folios) as $h)$this->q('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$h]);
    $this->db->commit();return $n;
   }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+ }
+ public function analizarRegularizacion(int $id,array $u,array $summary): array {
+  $this->soloAdmin($u);$zeros=$this->analizarCerosHistoricos($id,$u);$result=['ceros'=>$zeros,'salidas'=>[],'localizadas'=>[],'manual'=>[]];
+  foreach($summary['productos'] as $p)foreach($p['filas'] as $r){
+   $key=self::key($r);$open=!empty($summary['pendientes_efectivos'][(int)($r['detalle_id']??0)])||in_array($r['pendiente_estado']??'',['PENDIENTE','RECONTEO'],true);
+   $ok=$r['fisico']!==null&&!empty($r['finalizado'])&&empty($r['revision'])&&$r['diferencia']!==null;
+   $out=array_values(array_filter($r['movimientos']??[],fn($m)=>($m['tipo']??'')==='SALIDA'&&isset($m['delta'])&&(int)$m['delta']<0));
+   if($ok&&$out)$result['salidas'][$key]=$r+['texto'=>InventariosMovimientos::text($r)];
+   if($ok&&!$open&&$p['diferencia']===0&&!empty($r['localizacion'])&&!$p['revision']&&$p['finalizados']===$p['total'])$result['localizadas'][$key]=$r;
+   if(isset($zeros[$key])&&$zeros[$key]['motivo']==='')continue;
+   if(!$ok||$open){$why=$zeros[$key]['motivo']??'';if(!$why)$why=$r['revision']?:($open?'Localización o reconteo pendiente':($r['fisico']===null?'Sin captura física; requiere revisar alcance':'Conteo no finalizado o diferencia no comparable'));$result['manual'][$key]=$r+['motivo_regularizacion'=>$why];}
+  }return $result;
  }
  public function cerrar($id,array $u){$this->db->beginTransaction();try{$j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');$s=$this->resumen($id);if(!empty($s['pendientes_localizacion']))throw new DomainException('Hay pendientes de localización sin resolver.');if(!$s['total']||$s['finalizados']!==$s['total']||$s['revision'])throw new DomainException('Hay ubicaciones pendientes o movimientos por verificar.');if(!empty($s['justificaciones']['pendientes']))throw new DomainException('Hay diferencias de ubicación sin justificación registrada.');$this->q('UPDATE inventarios_jornadas SET cerrado_en=NOW(),resumen_json=? WHERE id=?',[json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);auditInventarios($this->db,$u,'Control','CERRAR_JORNADA','inventario_jornada',$id,'Cerró la jornada '.$j['nombre'],['estado'=>'ABIERTA'],['estado'=>'CERRADA','total'=>$s['total'],'finalizados'=>$s['finalizados']]);$this->db->commit();}catch(Throwable $e){$this->db->rollBack();throw $e;}}
 }
