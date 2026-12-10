@@ -139,5 +139,46 @@ class InventariosControlController {
    if($p['pendientes_localizacion'])foreach($p['filas'] as &$f){if(!empty($s['pendientes_efectivos'][(int)($f['detalle_id']??0)]))$f['pendiente_estado']=($f['pendiente_estado']??'')==='RECONTEO'?'RECONTEO':'PENDIENTE';}unset($f);
   }unset($p);return $s;
  }
+ // Regularización histórica: solo ceros omitidos del alcance inicial de niveles finalizados.
+ // No convierte una ubicación inexistente ni una incidencia en una captura.
+ public function analizarCerosHistoricos(int $id,array $u,bool $lock=false): array {
+  $this->soloAdmin($u);$j=$this->jornada($id,$lock);
+  if($j['cerrado_en']||$j['fusionada_en_id'])throw new DomainException('La jornada debe estar abierta y no integrada.');
+  $suffix=$lock?' FOR UPDATE':'';
+  $heads=$this->q("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND estado<>'CANCELADO'".$suffix,[$id])->fetchAll(PDO::FETCH_ASSOC);
+  $levels=[];foreach($heads as $h)$levels[$h['rack'].':'.$h['nivel']][]=$h;
+  $out=[];
+  $scope=$this->q('SELECT * FROM inventarios_jornada_alcance WHERE jornada_id=? AND existencia=0 AND rack>0 AND nivel>0 AND zona>0 ORDER BY rack,nivel,zona,codigo'.$suffix,[$id])->fetchAll(PDO::FETCH_ASSOC);
+  $details=$this->q("SELECT d.*,a.estado,a.conteo FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO'".$suffix,[$id])->fetchAll(PDO::FETCH_ASSOC);
+  $by=[];$inc=[];foreach($details as $d){$by[self::key($d)][]=$d;if(!empty($d['reverificar'])||!empty($d['encontrado_fisico'])||($d['fisico']!==null&&(int)$d['fisico']!==(int)$d['existencia']))$inc[(int)$d['producto_id']]=true;}
+  $pending=$this->q("SELECT DISTINCT p.producto_id FROM inventarios_pendientes_localizacion p JOIN inventarios_area a ON a.id=p.inventario_id WHERE a.jornada_id=? AND a.estado<>'CANCELADO'",[$id])->fetchAll(PDO::FETCH_COLUMN);foreach($pending as $p)$inc[(int)$p]=true;
+  $live=$this->live();
+  foreach($scope as $r){$k=self::key($r);if(isset($by[$k]))continue; $hs=$levels[$r['rack'].':'.$r['nivel']]??[];
+   if(count($hs)!==1)continue;$h=$hs[0];if($h['estado']!=='FINALIZADO'||(int)$h['zona']!==0||(int)$h['conteo']!==1||$h['stock']!=='todos'||empty($h['finalizado_en']))continue;
+   $reason='';$pid=(int)$r['producto_id'];
+   if(isset($inc[$pid]))$reason='Producto con incidencia o diferencia registrada';
+   elseif(!isset($live[$k])||(int)$live[$k]['existencia']!==0)$reason='Ubicación oficial ausente o existencia distinta de cero';
+   else {
+    $stocks=$this->q("SELECT ubicacion,existencia,updated_at FROM producto_existencias WHERE producto_id=? AND UPPER(TRIM(sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO')".$suffix,[$pid])->fetchAll(PDO::FETCH_ASSOC);
+    $found=false;foreach($stocks as $st){if(InventariosMovimientos::location($st['ubicacion'])!==$r['rack'].':'.$r['nivel'].':'.$r['zona'])continue;$found=true;if((int)$st['existencia']!==0||empty($st['updated_at'])||$st['updated_at']>=$j['creado_en'])$reason='Existencia o ubicación modificada durante la jornada';}
+    if(!$found)$reason='No se encontró la ubicación oficial';
+    if(!$reason&&$this->q('SELECT 1 FROM movimiento_detalle d JOIN movimientos m ON m.id=d.movimiento_id WHERE m.almacen_id=1 AND d.producto_id=? AND (m.created_at>=? OR m.fecha_cancelacion>=?) LIMIT 1'.$suffix,[$pid,$j['creado_en'],$j['creado_en']])->fetchColumn())$reason='Producto con movimientos durante la jornada';
+    if(!$reason&&$this->q("SELECT 1 FROM auditoria_movimientos WHERE almacen_id=1 AND entidad='inventario_area' AND accion IN ('REINICIAR_FILA','INCORPORAR_UBICACION','PRODUCTO_ENCONTRADO','LOCALIZAR_DIFERENCIA','ELIMINAR_UBICACION_ERRONEA') AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.producto_id'))=? AND (JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.jornada_id'))=? OR registro_id=?) LIMIT 1",[(string)$pid,(string)$id,$h['id']])->fetchColumn())$reason='Producto con historial de intervención';
+   }
+   $out[$k]=$r+['folio'=>(int)$h['id'],'motivo'=>$reason];
+  }return $out;
+ }
+ public function resolverCerosHistoricos(int $id,array $keys,array $u): int {
+  $this->soloAdmin($u);$keys=array_values(array_unique($keys));if(!$keys||count($keys)>500)throw new DomainException('Selecciona entre 1 y 500 registros verificados.');
+  $this->db->beginTransaction();try{
+   $rows=$this->analizarCerosHistoricos($id,$u,true);$n=0;$folios=[];
+   foreach($keys as $key){if(!is_string($key)||!isset($rows[$key])||$rows[$key]['motivo']!=='')throw new DomainException('La selección cambió o contiene una incidencia. Analiza nuevamente.');$r=$rows[$key];$h=$r['folio'];
+    $this->q('INSERT INTO inventarios_area_detalle (inventario_id,producto_id,codigo,descripcion,rack,nivel,zona,existencia,existencia_inicial,fisico,existencia_al_contar,contado_en,capturado_por,capturado_usuario_id,revision_fila) VALUES (?,?,?,?,?,?,?,0,0,0,0,NOW(),?,?,1)',[$h,$r['producto_id'],$r['codigo'],$r['descripcion'],$r['rack'],$r['nivel'],$r['zona'],$u['nombre'],$u['id']]);$detail=(int)$this->db->lastInsertId();
+    auditInventarios($this->db,$u,'Control','REGULARIZAR_CERO_HISTORICO','inventario_area',$h,'No hay existencia en sistema ni en físico en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],null,['fisico'=>0,'existencia'=>0],['detalle_id'=>$detail,'producto_id'=>$r['producto_id'],'jornada_id'=>$id,'confirmacion'=>'Administrador confirmó revisión física anterior; registro omitido del folio finalizado']);$folios[$h]=true;$n++;
+   }
+   foreach(array_keys($folios) as $h)$this->q('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$h]);
+   $this->db->commit();return $n;
+  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+ }
  public function cerrar($id,array $u){$this->db->beginTransaction();try{$j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');$s=$this->resumen($id);if(!empty($s['pendientes_localizacion']))throw new DomainException('Hay pendientes de localización sin resolver.');if(!$s['total']||$s['finalizados']!==$s['total']||$s['revision'])throw new DomainException('Hay ubicaciones pendientes o movimientos por verificar.');if(!empty($s['justificaciones']['pendientes']))throw new DomainException('Hay diferencias de ubicación sin justificación registrada.');$this->q('UPDATE inventarios_jornadas SET cerrado_en=NOW(),resumen_json=? WHERE id=?',[json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);auditInventarios($this->db,$u,'Control','CERRAR_JORNADA','inventario_jornada',$id,'Cerró la jornada '.$j['nombre'],['estado'=>'ABIERTA'],['estado'=>'CERRADA','total'=>$s['total'],'finalizados'=>$s['finalizados']]);$this->db->commit();}catch(Throwable $e){$this->db->rollBack();throw $e;}}
 }
