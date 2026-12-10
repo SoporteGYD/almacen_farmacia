@@ -36,7 +36,14 @@ final class InventariosMovimientos {
         }
         $result['neto']=$net;$baseline=$r['existencia_al_contar']??null;
         if($uncertain)$result['revision']='Movimiento ambiguo, simultáneo o cancelado: reverificar';
-        elseif($baseline===null){if($result['movimientos']||!empty($r['reverificar'])||$stock!==(int)$r['existencia']||($updated!==''&&$updated>=$t))$result['revision']='Captura anterior sin referencia verificable: reverificar';}
+        elseif($baseline===null){
+            // Legacy capture: use the saved reference only if documented movements
+            // explain the exact balance, with no negative intermediate balances.
+            $legacy=(int)$r['existencia'];$running=$legacy;$runningPhysical=$physical;$safe=true;
+            foreach($result['movimientos'] as $move){$running+=$move['delta'];$runningPhysical+=$move['delta'];if($running<0||$runningPhysical<0)$safe=false;}
+            if($result['movimientos']&&$safe&&$legacy+$net===$stock){$baseline=$legacy;$result['referencia_historica']=true;}
+            elseif($result['movimientos']||!empty($r['reverificar'])||$stock!==$legacy||($updated!==''&&$updated>=$t))$result['revision']='Captura anterior sin referencia verificable: reverificar';
+        }
         elseif((int)$baseline+$net!==$stock||$physical+$net<0)$result['revision']='Los movimientos no explican completamente el cambio: reverificar';
         // El timestamp de la fila puede ser posterior al documento por la escritura de existencias.
         // Con movimientos inequívocos y saldo exacto no se exige recuento solo por ese timestamp.
