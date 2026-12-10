@@ -79,7 +79,7 @@ try {
   }
   $ver=filter_var($_POST['version']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);$counts=json_decode($_POST['cantidades']??'{}',true,512,JSON_THROW_ON_ERROR);
   if(!$id||$ver===false||!is_array($counts))throw new DomainException('Solicitud inválida.');
-  $new=$db->save($id,$ver,$counts,$a,$u,$token);header('Content-Type: application/json');echo json_encode(['ok'=>true]+$new);exit;
+  $new=$db->save($id,$ver,$counts,$a,$u,$token,($_POST['confirmar_ceros']??'')==='1');header('Content-Type: application/json');echo json_encode(['ok'=>true]+$new);exit;
  }
  if($id){$h=$db->get($id);$productos=$db->rows($id);if(($view==='imprimir'||$h['estado']==='FINALIZADO')&&!empty($h['jornada_id'])&&$h['estado']!=='CANCELADO'){
   try {$c=new InventariosControlController();$ss=$c->resumen((int)$h['jornada_id']);$map=[];$byProduct=[];$revRows=[];foreach($ss['productos'] as $pp){$map+=inventariosReporteObservaciones($pp);foreach($pp['filas'] as $pr){$byProduct[(int)$pr['producto_id']]=true;if(!empty($pr['revision'])&&!empty($pr['detalle_id']))$revRows[(int)$pr['detalle_id']]=true;}}
@@ -233,7 +233,7 @@ function actualizar(){const rack=+r.value;for(const o of n.options)o.disabled=+o
 <button id="ivResetSave" type="button" class="iv-locate-primary" disabled>Reiniciar y dejar pendiente</button><p id="ivResetStatus" role="status" aria-live="polite"></p></div></dialog>
 <style>.iv-reset-row-btn{display:block;margin:6px auto 0;max-width:100%;white-space:normal;border:1px solid #d97706!important;background:white!important;color:#92400e!important;border-radius:8px;padding:9px 12px;font-weight:700;font-size:12px;cursor:pointer}.iv-reset-row-btn[hidden]{display:none!important}.iv-reset-row-btn:disabled{opacity:.5;cursor:not-allowed}#ivResetReason{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #b9cadd;border-radius:8px;padding:10px;font:inherit;resize:vertical}@media print{.iv-reset-row-btn,#ivResetDialog{display:none!important}}</style>
 <?php endif;?>
-<script>window.ivConfig=<?= json_encode(['id'=>(int)$id,'csrf'=>$csrf,'version'=>(int)$h['version'],'jornada'=>(int)$h['jornada_id'],'admin'=>($u['rol']??'')==='ADMINISTRADOR'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script><script src="assets/js/inventarios_colaborativos.js?v=18-localizacion-cero-consulta" defer></script><?php endif;?>
+<script>window.ivConfig=<?= json_encode(['id'=>(int)$id,'csrf'=>$csrf,'version'=>(int)$h['version'],'jornada'=>(int)$h['jornada_id'],'admin'=>($u['rol']??'')==='ADMINISTRADOR'],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;</script><script src="assets/js/inventarios_colaborativos.js?v=19-cierre-ceros" defer></script><?php endif;?>
 
 <?php if($view!=='imprimir'):?>
 <style>

@@ -169,7 +169,7 @@ class InventariosBitacoraController {
             $this->db->commit();return $this->estadoColaborativo($id,$token);
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
-    public function save(int $id,int $version,array $counts,string $action,array $u,string $token): array {
+    public function save(int $id,int $version,array $counts,string $action,array $u,string $token,bool $confirmarCeros=false): array {
         if(!in_array($action,['guardar','actualizar','finalizar','cancelar'],true)) throw new DomainException('Acción inválida.');
         $this->db->beginTransaction(); try {
             $h=$this->lockEditable($id);$version=(int)$h['version'];$changes=0;$rows=$this->rows($id,true);
@@ -184,6 +184,27 @@ class InventariosBitacoraController {
                  $captureKey=$r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];$baseline=(int)($captureLive[$captureKey]['existencia']??0);
                 $needsReview=$v!==null && $baseline!==(int)$r['existencia'];
                 $this->run('UPDATE inventarios_area_detalle SET existencia_al_contar=?,movimientos_conciliados_json=NULL,reverificar=?,fisico=?,contado_en=IF(? IS NULL,NULL,NOW()),capturado_por=?,capturado_usuario_id=?,revision_fila=revision_fila+1,reserva_hasta=DATE_ADD(NOW(),INTERVAL 10 MINUTE) WHERE id=? AND inventario_id=?',[$v===null||$needsReview?null:$baseline,$needsReview?1:0,$v,$v,$v===null?null:$u['nombre'],$v===null?null:$u['id'],$key,$id]);
+            }
+            // El cierre confirma explícitamente la ausencia física de los ceros pendientes.
+            // Nunca completar una captura reiniciada, una localización ni una incidencia.
+            $ceros=0;
+            if($action==='finalizar' && $confirmarCeros && (int)$h['conteo']===1){
+                foreach($this->rows($id,true) as $r){
+                    if($r['fisico']!==null || (int)$r['existencia']!==0 || $r['existencia_inicial']===null || (int)$r['existencia_inicial']!==0 || !empty($r['reverificar']) || !empty($r['encontrado_fisico']) || !empty($r['incorporado_auto']) || !empty($r['pendiente_estado']) || !empty($r['ocupado_token']))continue;
+                    // Read current stock under lock, require an official zero location.
+                    $stocks=$this->run("SELECT ubicacion,existencia,updated_at FROM producto_existencias WHERE producto_id=? AND UPPER(TRIM(sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') FOR UPDATE",[$r['producto_id']])->fetchAll(PDO::FETCH_ASSOC);
+                    $loc=(int)$r['rack'].':'.(int)$r['nivel'].':'.(int)$r['zona'];$found=false;$safe=true;
+                    foreach($stocks as $st){if(InventariosMovimientos::location($st['ubicacion'])!==$loc)continue;$found=true;if((int)$st['existencia']!==0||($st['updated_at']??'')>=$h['creado_en'])$safe=false;}
+                    if(!$found||!$safe)continue;
+                    $incident=$this->run("SELECT 1 FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.estado<>'CANCELADO' AND d.producto_id=? AND (d.reverificar=1 OR d.encontrado_fisico=1 OR (d.fisico IS NOT NULL AND d.fisico<>d.existencia) OR EXISTS(SELECT 1 FROM inventarios_pendientes_localizacion p WHERE p.detalle_id=d.id)) LIMIT 1",[$h['jornada_id'],$r['producto_id']])->fetchColumn();
+                    if($incident)continue;
+                    $history=$this->run("SELECT 1 FROM auditoria_movimientos WHERE almacen_id=1 AND entidad='inventario_area' AND accion IN ('REINICIAR_FILA','INCORPORAR_UBICACION','PRODUCTO_ENCONTRADO','CAPTURAR_EXISTENCIA_FISICA') AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.detalle_id'))=? LIMIT 1",[(string)$r['id']])->fetchColumn();
+                    if($history)continue;
+                    $movement=$this->run("SELECT 1 FROM movimiento_detalle d JOIN movimientos m ON m.id=d.movimiento_id WHERE m.almacen_id=1 AND d.producto_id=? AND (m.created_at>=? OR m.fecha_cancelacion>=?) LIMIT 1",[$r['producto_id'],$h['creado_en'],$h['creado_en']])->fetchColumn();
+                    if($movement)continue;
+                    $this->run('UPDATE inventarios_area_detalle SET fisico=0,existencia_al_contar=0,contado_en=NOW(),capturado_por=?,capturado_usuario_id=?,revision_fila=revision_fila+1,movimientos_conciliados_json=NULL WHERE id=? AND inventario_id=? AND fisico IS NULL',[$u['nombre'],$u['id'],$r['id'],$id]);
+                    auditInventarios($this->db,$u,'Virtual','CONFIRMAR_CERO_AL_FINALIZAR','inventario_area',$id,'Sin existencia en sistema ni en físico en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],['fisico'=>null],['fisico'=>0],['detalle_id'=>$r['id'],'producto_id'=>$r['producto_id'],'jornada_id'=>$h['jornada_id'],'confirmacion'=>'Cierre del nivel y verificación física de ceros']);$ceros++;
+                }
             }
             if($action==='finalizar'&&!$rows)throw new DomainException('No hay productos contados.');
             if(in_array($action,['finalizar','cancelar'],true))foreach($this->rows($id,true) as $r){if($r['ocupado_token']&&!hash_equals($r['ocupado_token'],$token))throw new DomainException('Otro dispositivo está contando. Espera a que termine.');if($action==='finalizar'&&($r['fisico']===null||(int)$r['reverificar']))throw new DomainException('Todavía hay productos sin contar o por reverificar.');}
@@ -217,7 +238,7 @@ class InventariosBitacoraController {
             }
             $estado=$action==='finalizar'?'FINALIZADO':($action==='cancelar'?'CANCELADO':'EN_PROCESO');
             if($estado!=='EN_PROCESO')$this->run('UPDATE inventarios_area_detalle SET reserva_token=NULL,reserva_usuario_id=NULL,reserva_usuario=NULL,reserva_hasta=NULL WHERE inventario_id=?',[$id]);
-            $this->run('UPDATE inventarios_area SET estado=?,version=version+1,actualizado_en=NOW(),finalizado_en=IF(?=\'FINALIZADO\',NOW(),NULL) WHERE id=?',[$estado,$estado,$id]);$this->log($id,$u,strtoupper($action));auditInventarios($this->db,$u,'Virtual',strtoupper($action).'_CONTEO','inventario_area',$id,'Acción '.$action.' en conteo #'.$id,['estado'=>$h['estado'],'version'=>$version],['estado'=>$estado,'version'=>$version+1,'capturas_modificadas'=>$changes,'existencias_actualizadas'=>$changed],['jornada_id'=>$h['jornada_id'],'rack'=>$h['rack'],'nivel'=>$h['nivel'],'zona'=>$h['zona']]);$this->db->commit();return $this->estadoColaborativo($id,$token)+['existencias'=>$refresh,'cambiados'=>$changed,'agregados'=>$added,'otros_conteos'=>$outside,'actualizado'=>$refreshAt];
+            $this->run('UPDATE inventarios_area SET estado=?,version=version+1,actualizado_en=NOW(),finalizado_en=IF(?=\'FINALIZADO\',NOW(),NULL) WHERE id=?',[$estado,$estado,$id]);$this->log($id,$u,strtoupper($action));auditInventarios($this->db,$u,'Virtual',strtoupper($action).'_CONTEO','inventario_area',$id,'Acción '.$action.' en conteo #'.$id,['estado'=>$h['estado'],'version'=>$version],['estado'=>$estado,'version'=>$version+1,'capturas_modificadas'=>$changes,'existencias_actualizadas'=>$changed],['jornada_id'=>$h['jornada_id'],'rack'=>$h['rack'],'nivel'=>$h['nivel'],'zona'=>$h['zona']]);$this->db->commit();return $this->estadoColaborativo($id,$token)+['existencias'=>$refresh,'cambiados'=>$changed,'agregados'=>$added,'otros_conteos'=>$outside,'actualizado'=>$refreshAt,'ceros_confirmados'=>$ceros];
         } catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
     private function ubicacionesActuales(array $h): array {
@@ -337,7 +358,10 @@ class InventariosBitacoraController {
             $sk=$pid.':'.$source['rack'].':'.$source['nivel'].':'.$source['zona'];$dk=$pid.':'.$rack.':'.$nivel.':'.$zona;
             $current=(int)($live[$sk]['existencia']??0);$stock=(int)($live[$dk]['existencia']??0);
             $moves=InventariosMovimientos::load($this->db,[$source]);$a=InventariosMovimientos::calculate($source,$current,$moves[$pid]??[],(string)($live[$sk]['updated_at']??''));
-            if($a['revision']!==''||$a['diferencia']===null||$a['diferencia']>=0)throw new DomainException('El origen ya no tiene un faltante comparable. Actualiza y reverifica primero.');
+            // A verified empty zero-stock origin can locate merchandise without claiming a shortage.
+            $origenCero=$current===0&&(int)$source['existencia']===0&&(int)$source['fisico']===0&&(int)$a['diferencia']===0;
+            if($a['revision']!==''||$a['diferencia']===null||($a['diferencia']>=0&&!$origenCero))throw new DomainException('El origen no tiene un faltante comparable ni una ubicación vacía verificada. Actualiza y reverifica primero.');
+            if(!empty($source['reserva_hasta'])&&$this->run('SELECT 1 FROM inventarios_area_detalle WHERE id=? AND reserva_hasta>NOW()',[$detalle])->fetchColumn())throw new DomainException('El origen está reservado. Libera la captura antes de localizar.');
             $heads=$this->run("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND conteo=? AND rack=? AND nivel=? AND estado<>'CANCELADO' ORDER BY id FOR UPDATE",[$journey,$round,$rack,$nivel])->fetchAll(PDO::FETCH_ASSOC);
             if(count($heads)>1||($heads&&(int)$heads[0]['zona']!==0))throw new DomainException('El destino tiene conteos antiguos por zona. Abre el rack y nivel completo desde Nuevo conteo para reunirlos antes de localizar.');
             $dest=$heads[0]??null;

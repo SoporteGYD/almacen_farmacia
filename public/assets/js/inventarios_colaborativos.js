@@ -54,12 +54,12 @@ function apply(data,sent=new Map()){
  update();
 }
 function enqueue(task){const work=queued.then(async()=>{busy=true;try{await task();}catch(e){report(e.message+' · Los cambios locales permanecen en pantalla.');if($('ivFoundStatus'))$('ivFoundStatus').textContent=e.message;}finally{busy=false;update();}});queued=work;return work;}
-async function save(action='guardar'){
+async function save(action='guardar',confirmarCeros=false){
  if(closed)throw Error('Conteo cerrado.');const sent=new Map(),counts={};
  if(action!=='cancelar')for(const [id,r] of rows){if(!r.dirty)continue;if(r.conflict)throw Error('La cantidad de '+id+' cambió en otro dispositivo. Revisa y vuelve a tomar el producto.');if(!r.mine)throw Error('La reserva de un producto venció. Vuelve a tomarlo.');const v=value(r.input);if(v===null&&r.base!==null)throw Error('Para reiniciar una captura guardada solicita al administrador. Para corregir, escribe la cantidad real.');if(v!==null&&!valid(v))throw Error('Corrige la cantidad inválida.');counts[id]={valor:v,revision:r.rev};sent.set(id,{edit:r.edit});}
  if(action==='guardar'&&!sent.size)return;
  report(action==='actualizar'?'Actualizando existencias…':'Guardando cambios…');
- const data=await api(action,{cantidades:JSON.stringify(counts)});apply(data,sent);
+ const data=await api(action,{cantidades:JSON.stringify(counts),confirmar_ceros:confirmarCeros?'1':'0'});apply(data,sent);
  if(!closed)report('Avance compartido guardado.');if(action==='actualizar')$('ivRefreshStatus').textContent='Actualización '+data.actualizado+' · '+data.cambiados+' cambio(s), '+data.agregados+' fila(s) nueva(s), '+data.otros_conteos+' en otros conteos. Movimientos posteriores visibles en cada renglón. Reverifica los casos señalados.';
 }
 function schedule(){clearTimeout(timer);timer=setTimeout(()=>enqueue(()=>save()),900);}
@@ -175,7 +175,7 @@ async function takeNext(){
 }
 $('ivNext').onclick=$('ivNextBottom').onclick=()=>enqueue(takeNext);
 $('ivSave').onclick=()=>enqueue(()=>save());$('ivRefresh').onclick=()=>enqueue(()=>save('actualizar'));
-$('ivFinish').onclick=()=>{if(!confirm('¿Finalizar el conteo compartido? Ambos deben haber terminado.'))return;finalizing=true;update();enqueue(async()=>{try{await save('actualizar');if([...rows.values()].some(r=>r.base===null||r.reverify)||!rows.size)throw Error('Existen productos pendientes o por reverificar. Completa el conteo.');await save('finalizar');if(closed&&!Array.from(rows.values()).some(r=>r.dirty))location.reload();}finally{finalizing=false;}});};
+$('ivFinish').onclick=()=>{if(!confirm('¿Finalizar el conteo compartido? Confirma que ambos terminaron de revisar físicamente todo el nivel y que los productos pendientes con existencia cero, sin incidencias, tampoco tienen piezas físicas. Se guardarán como cero; los demás pendientes deberán resolverse.'))return;finalizing=true;update();enqueue(async()=>{try{await save('actualizar');if(!rows.size)throw Error('No hay productos.');await save('finalizar',true);if(closed&&!Array.from(rows.values()).some(r=>r.dirty))location.reload();}finally{finalizing=false;}});};
 $('ivCancel').onclick=()=>{if([...rows.values()].some(r=>r.dirty)){report('Guarda o conserva tus cambios antes de cancelar.');return;}if(confirm('¿Cancelar el conteo compartido para todos?'))enqueue(async()=>{await save('cancelar');if(closed)location.reload();});};
 function poll(){if(!busy&&!finalizing&&!closed)enqueue(async()=>{const renew=!document.hidden&&Date.now()-lastRenew>=60000&&[...rows.values()].some(r=>r.mine);apply(await api(renew?'renovar':'estado'));if(renew)lastRenew=Date.now();});}
 window.addEventListener('beforeunload',e=>{if([...rows.values()].some(r=>r.dirty)||(busy&&!closed)){e.preventDefault();e.returnValue='';}});
