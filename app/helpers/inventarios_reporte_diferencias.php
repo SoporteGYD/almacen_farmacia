@@ -81,7 +81,11 @@ function inventariosReporteObservaciones(array $p): array {
         if($status==='normal' && $diff===0 && $r['fisico']!==null && (int)$r['fisico']===0 && (int)$r['sistema']===0 && ($r['fisico_conciliado']??null)!==null && (int)$r['fisico_conciliado']===0 && empty($r['revision']) && empty($r['movimientos']) && !$pending && empty($r['encontrado_fisico'])){
             $note='No hay existencia en sistema ni en físico en esta ubicación.';
         }
-        $out[$id]=['sistema_reporte'=>$reportSystem,'fisico_reporte'=>$reportPhysical,'diferencia'=>$diff,'sistema'=>$r['sistema'],'fisico'=>$r['fisico'],'fisico_conciliado'=>$r['fisico_conciliado']??null,'nota'=>trim($note),'movimientos'=>$r['movimientos']??[],'revision'=>$r['revision']??'','estado'=>$status,'completo'=>$complete,'ubicaciones_pendientes'=>array_values(array_unique(array_merge($missing,$review))),'otras_ubicaciones'=>array_values(array_filter(array_keys($locations),fn($x)=>$x!==$loc))];
+        if(!empty($r['reconteo_resuelto']) && $diff===0 && !$pending && empty($r['revision'])){
+            $note=(int)$r['fisico']===0?'Se realizó un reconteo. No hay existencia en sistema ni en físico en esta ubicación al momento del reconteo.':'Se realizó un reconteo físico de '.number_format((int)$r['fisico']).' piezas. La cantidad coincide con la existencia del sistema al reconteo.';
+            $reportSystem=(int)$r['reconteo_resuelto']['sistema'];$reportPhysical=(int)$r['fisico'];
+        }
+        $out[$id]=['sistema_reporte' =>$reportSystem,'fisico_reporte'=>$reportPhysical,'diferencia'=>$diff,'sistema'=>$r['sistema'],'fisico'=>$r['fisico'],'fisico_conciliado'=>$r['fisico_conciliado']??null,'nota'=>trim($note),'movimientos'=>$r['movimientos']??[],'revision'=>$r['revision']??'','estado'=>$status,'completo'=>$complete,'ubicaciones_pendientes'=>array_values(array_unique(array_merge($missing,$review))),'otras_ubicaciones'=>array_values(array_filter(array_keys($locations),fn($x)=>$x!==$loc))];
     }
     return $out;
 }

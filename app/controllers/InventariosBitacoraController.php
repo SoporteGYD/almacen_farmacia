@@ -126,6 +126,7 @@ class InventariosBitacoraController {
             $this->log($id,$u,'REVERIFICAR_FILA');
             $after=$this->run('SELECT * FROM inventarios_area_detalle WHERE id=?',[$detalle])->fetch(PDO::FETCH_ASSOC);
             auditInventarios($this->db,$u,'Virtual','REVERIFICAR_FILA','inventario_area',$id,'Nueva verificación física de '.$r['codigo'],$r,$after,['detalle_id'=>$detalle,'jornada_id'=>$h['jornada_id']]);
+            (new InventariosPendientesController($this->db))->sincronizarReverificacion((int)$h['jornada_id'],$id,$detalle,$u,$r);
             $this->db->commit();
         }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }

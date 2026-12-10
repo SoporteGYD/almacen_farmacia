@@ -16,16 +16,17 @@ foreach($s['productos'] as $p){
  $label=$js?(' · Justificación: '.$js):'';if(in_array($p['estado'],['Faltante general','Sobrante general'],true)&&($s['finalizados']!==$s['total']||$s['revision']))$label.=' · PRELIMINAR';if(!empty($p['pendientes_localizacion']))$label.=' · Pendiente de localización (no definitivo)';
  if($tipo==='justificaciones'){$label.=$jr?(' · Motivo: '.$jr['motivo'].' · Explicación: '.$jr['explicacion'].' · Acción: '.$jr['accion_propuesta'].' · Registró: '.$jr['usuario_nombre'].' '.$jr['creado_en'].(!empty($jr['revisor_nombre'])?' · Revisión histórica: '.$jr['revisor_nombre'].' '.$jr['revisado_en'].' · '.($jr['revision_nota']??''):'')):' · Sin justificación vigente';}
 
+ if($tipo==='general'){foreach($p['filas'] as $f)if(!empty($f['reconteo_resuelto'])){$label.=' · '.inventariosReporteUbicacion($f).': reconteo de '.number_format((int)$f['fisico']).' piezas, cuadrado al reconteo.';}}
  if($aggregate){$filas[]=['codigo'=>$p['codigo'],'descripcion'=>$p['descripcion'],'ubicacion'=>$p['capturados'].'/'.$p['total'].' ubic.','sistema'=>$p['sistema'],'fisico'=>$p['capturados']&&!$p['revision']?$p['fisico']:null,'diferencia'=>$p['diferencia'],'estado'=>$p['estado'].$label.($p['capturados']<$p['total']?' · parcial':'')];continue;}
  $map=inventariosReporteObservaciones($p);
- foreach($p['filas'] as $f){$rr=$map[(int)($f['detalle_id']??0)]??null;$compensado=$rr&&$rr['estado']==='conciliado';$reportDiff=($compensado && $tipo!=='ubicaciones')?0:$f['diferencia'];if($tipo==='diferencias'&&$compensado)continue;if($tipo==='rack'&&(int)$f['rack']!==$rack)continue;if(in_array($tipo,['diferencias','ubicaciones'],true)&&($f['diferencia']===null||(int)$f['diferencia']===0))continue;
+ foreach($p['filas'] as $f){$rr=$map[(int)($f['detalle_id']??0)]??null;$compensado=$rr&&$rr['estado']==='conciliado';$reportDiff=($rr && $tipo!=='ubicaciones')?$rr['diferencia']:$f['diferencia'];if($tipo==='diferencias'&&$compensado)continue;if($tipo==='rack'&&(int)$f['rack']!==$rack)continue;if(in_array($tipo,['diferencias','ubicaciones'],true)&&($f['diferencia']===null||(int)$f['diferencia']===0))continue;
   $ubicacion=$f['rack']?'R'.$f['rack'].'N'.$f['nivel'].'Z'.sprintf('%02d',$f['zona']):'SIN UBICACIÓN';
   $pend=in_array($f['pendiente_estado']??'',['PENDIENTE','RECONTEO'],true);$estado=$f['fisico']===null?'Sin capturar':($f['revision']?:($f['finalizado']?'Finalizado':'En proceso'));
   if(in_array($tipo,['diferencias','ubicaciones'],true))$estado.=' · General: '.$p['estado'].$label.' ('.($p['diferencia']===null?'por verificar':(($p['diferencia']>0?'+':'').$p['diferencia'])).')';
   if($rr)$estado.=' · '.$rr['nota'];
   if($pend)$estado.=' · PENDIENTE DE LOCALIZACIÓN / RECONTEO (no definitivo)';
   if(!empty($f['movimientos']))$estado.=' · Físico original: '.$f['fisico'].' · '.InventariosMovimientos::text($f);
-  $filas[]=['codigo'=>$f['codigo'],'descripcion'=>$f['descripcion'],'ubicacion'=>$ubicacion,'sistema'=>$f['sistema'],'fisico'=>array_key_exists('fisico_conciliado',$f)?$f['fisico_conciliado']:$f['fisico'],'diferencia'=>$reportDiff,'estado'=>$estado,'rack'=>$f['rack'],'nivel'=>$f['nivel'],'zona'=>$f['zona'],'autor'=>$f['capturado_por']??'','pendiente'=>$pend];
+  $filas[]=['codigo'=>$f['codigo'],'descripcion'=>$f['descripcion'],'ubicacion'=>$ubicacion,'sistema'=>$tipo!=='ubicaciones'?($rr['sistema_reporte']??$f['sistema']):$f['sistema'],'fisico'=>$tipo!=='ubicaciones'&&isset($rr['fisico_reporte'])?$rr['fisico_reporte']:(array_key_exists('fisico_conciliado',$f)?$f['fisico_conciliado']:$f['fisico']),'diferencia'=>$reportDiff,'estado'=>$estado,'rack'=>$f['rack'],'nivel'=>$f['nivel'],'zona'=>$f['zona'],'autor'=>$f['capturado_por']??'','pendiente'=>$pend];
  }
 }
 if($aggregate)usort($filas,fn($a,$b)=>strnatcasecmp($a['codigo'],$b['codigo']));else usort($filas,fn($a,$b)=>($a['rack']<=>$b['rack'])?:($a['nivel']<=>$b['nivel'])?:($a['zona']<=>$b['zona'])?:strnatcasecmp($a['codigo'],$b['codigo']));
