@@ -1,7 +1,7 @@
 <?php
 // Consulta y presentación: nunca escribe capturas, movimientos ni existencias.
 function inventariosReporteUbicacion(array $r): string {
-    return empty($r['rack'])?'SIN UBICACIÓN':'R'.$r['rack'].'N'.$r['nivel'].'Z'.sprintf('%02d',$r['zona']);
+    return (empty($r['rack'])||empty($r['nivel'])||empty($r['zona']))?'SIN UBICACIÓN':'R'.$r['rack'].'N'.$r['nivel'].'Z'.sprintf('%02d',$r['zona']);
 }
 function inventariosReporteObservaciones(array $p): array {
     $rows=$p['filas']??[]; if(!$rows)return [];
@@ -11,7 +11,7 @@ function inventariosReporteObservaciones(array $p): array {
         if(isset($locations[$loc])){$valid=false;$review[]=$loc.' (duplicada)';}$locations[$loc]=true;
         if($id){if(isset($ids[$id]))$valid=false;$ids[$id]=$r;}
         if(($r['fisico']??null)===null){$missing[]=$loc;continue;}
-        if(!$id||!empty($r['revision'])||($r['diferencia']??null)===null||($r['fisico_conciliado']??null)===null||($r['pendiente_estado']??'')==='RECONTEO'){$review[]=$loc;continue;}
+        if((!$id&&empty($r['validacion_cierre']))||!empty($r['revision'])||($r['diferencia']??null)===null||($r['fisico_conciliado']??null)===null||($r['pendiente_estado']??'')==='RECONTEO'){$review[]=$loc;continue;}
         $d=(int)$r['diferencia'];$s=(int)$r['sistema'];$f=(int)$r['fisico_conciliado'];
         if($d!==$f-$s){$review[]=$loc;continue;}
         $sum+=$d;$sys+=$s;$physical+=$f;

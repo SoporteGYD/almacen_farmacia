@@ -41,6 +41,7 @@ class InventariosControlController {
  public function adminConteos(int $id,array $u): array {
   $this->soloAdmin($u);return $this->q("SELECT a.id,a.rack,a.nivel,a.zona,a.conteo,a.estado,a.usuario_nombre,(SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id) total,(SELECT COUNT(*) FROM inventarios_area_detalle d WHERE d.inventario_id=a.id AND d.fisico IS NOT NULL) capturados FROM inventarios_area a WHERE a.jornada_id=? ORDER BY a.rack,a.nivel,a.zona,a.conteo,a.id",[$id])->fetchAll(PDO::FETCH_ASSOC);
  }
+ private function permisoCierre(array $u): void {if(!(($u['rol']??'')==='ADMINISTRADOR'||(($u['rol']??'')==='INVENTARIOS'&&(int)($u['almacen_id']??0)===1)))throw new DomainException('Acceso denegado.');}
  private function soloAdmin(array $u): void {if(($u['rol']??'')!=='ADMINISTRADOR')throw new DomainException('Acción exclusiva del administrador.');}
  public function administrar(string $accion,int $id,int $conteo,string $motivo,array $u): void {
   $this->soloAdmin($u);$motivo=trim($motivo);if($motivo===''||strlen($motivo)>500)throw new DomainException('Indica un motivo de hasta 500 caracteres.');
@@ -80,9 +81,9 @@ class InventariosControlController {
  public static function motivosJustificacion(): array {return ['Mercancía colocada en otra ubicación','Salida registrada en ubicación incorrecta','Entrada registrada en ubicación incorrecta','Reubicación no registrada','Error de conteo anterior','Error de captura','Otro motivo comprobado'];}
  public static function accionesJustificacion(): array {return ['Corregir distribución en sistema','Reubicar físicamente mercancía','Verificar nuevamente'];}
  private function anexarJustificaciones(int $id,array $s): array {
-  $last=[];foreach($this->q('SELECT * FROM inventarios_justificaciones WHERE jornada_id=? ORDER BY id DESC',[$id])->fetchAll(PDO::FETCH_ASSOC) as $r){$pid=(int)$r['producto_id'];if(!isset($last[$pid]))$last[$pid]=$r;}
+  $last=[];$historicas=[];foreach($this->q('SELECT * FROM inventarios_justificaciones WHERE jornada_id=? ORDER BY id DESC',[$id])->fetchAll(PDO::FETCH_ASSOC) as $r){$pid=(int)$r['producto_id'];$historicas[$pid][]=$r;if(!isset($last[$pid]))$last[$pid]=$r;}
   $stats=['obligatorias'=>0,'registradas'=>0,'pendientes'=>0];
-  foreach($s['productos'] as &$p){$pid=(int)$p['filas'][0]['producto_id'];$p['producto_id']=$pid;$p['justificacion']=null;$p['justificacion_estado']='';$p['huella_justificacion']=self::huellaJustificacion($p);
+  foreach($s['productos'] as &$p){$pid=(int)$p['filas'][0]['producto_id'];$p['producto_id']=$pid;$p['justificaciones_historicas']=$historicas[$pid]??[];$p['justificacion']=null;$p['justificacion_estado']='';$p['huella_justificacion']=self::huellaJustificacion($p);
    if(!self::justificacionPermitida($p))continue;
    $stats['obligatorias']++;$r=$last[$pid]??null;
    if($r&&hash_equals($r['huella'],$p['huella_justificacion'])){$p['justificacion']=$r;$p['justificacion_estado']=in_array($r['estado'],['PENDIENTE','AUTORIZADA'],true)?'REGISTRADA':$r['estado'];if($p['justificacion_estado']==='REGISTRADA')$stats['registradas']++;}
@@ -125,12 +126,21 @@ class InventariosControlController {
    $m=json_decode((string)$event['metadata'],true);$v=json_decode((string)$event['datos_nuevos'],true);
    if(is_array($m)&&is_array($v)&&!empty($m['destino_detalle'])&&!empty($m['origen_detalle'])&&isset($v['fisico']))$links[(int)$m['destino_detalle']]=['origen'=>(int)$m['origen_detalle'],'producto'=>(int)$m['producto_id'],'cantidad'=>(int)$v['fisico']];
   }
+  $validaciones=[];foreach($this->q('SELECT * FROM inventarios_validacion_cierre WHERE jornada_id=?',[$id])->fetchAll(PDO::FETCH_ASSOC) as $v)$validaciones[$v['clave']]=$v;
   $now=(string)$this->q('SELECT NOW()')->fetchColumn();$rows=[];$products=[];$racks=[];$capt=0;$final=0;$review=0;
   foreach($scope as $k=>$r){$c=$chosen[$k]??null;$l=$live[$k]??null;$system=(int)($l['existencia']??0);$physical=$c&&$c['fisico']!==null?(int)$c['fisico']:null;$counted=$physical!==null;$done=$counted&&$c['estado']==='FINALIZADO';$reason='';
    $analysis=$counted?InventariosMovimientos::calculate($c,$system,$moves[$r['producto_id']]??[],(string)($l['updated_at']??'')):['fisico_conciliado'=>null,'diferencia'=>null,'revision'=>'','movimientos'=>[],'neto'=>0];
-   $reason=!$r['rack']?'Sin ubicación válida':$analysis['revision'];
+   $reason=(!$r['rack']||!$r['nivel']||!$r['zona'])?'Sin ubicación válida':$analysis['revision'];
    if(isset($duplicates[$k])){$reason='Conteos duplicados en la misma ronda: revisar';$done=false;}
-   $row=['producto_id'=>(int)$r['producto_id'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'sistema'=>$system,'fisico'=>$physical,'fisico_conciliado'=>$analysis['fisico_conciliado'],'movimientos'=>$analysis['movimientos'],'neto'=>$analysis['neto'],'diferencia'=>$reason===''?$analysis['diferencia']:null,'finalizado'=>$done,'revision'=>$reason,'conteo_id'=>$c['conteo_id']??null,'detalle_id'=>$c['id']??null,'contado_en'=>$c['contado_en']??null,'capturado_por'=>$c['capturado_por']??null,'ronda'=>$c['conteo']??null,'encontrado_fisico'=>(int)($c['encontrado_fisico']??0),'pendiente_estado'=>$c['pendiente_estado']??null,'referencia_captura'=>$c['existencia_al_contar']??null,'reserva_activa'=>!empty($c['reserva_hasta'])&&$c['reserva_hasta']>$now,'localizacion'=>$links[(int)($c['id']??0)]??null];$rows[]=$row;
+   $row=['producto_id'=>(int)$r['producto_id'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'sistema'=>$system,'fisico'=>$physical,'fisico_conciliado'=>$analysis['fisico_conciliado'],'movimientos'=>$analysis['movimientos'],'neto'=>$analysis['neto'],'diferencia'=>$reason===''?$analysis['diferencia']:null,'finalizado'=>$done,'revision'=>$reason,'conteo_id'=>$c['conteo_id']??null,'detalle_id'=>$c['id']??null,'contado_en'=>$c['contado_en']??null,'capturado_por'=>$c['capturado_por']??null,'ronda'=>$c['conteo']??null,'encontrado_fisico'=>(int)($c['encontrado_fisico']??0),'pendiente_estado'=>$c['pendiente_estado']??null,'referencia_captura'=>$c['existencia_al_contar']??null,'reserva_activa'=>!empty($c['reserva_hasta'])&&$c['reserva_hasta']>$now,'localizacion'=>$links[(int)($c['id']??0)]??null];
+   $row['huella_cierre']=hash('sha256',json_encode([$k,$system,$l['updated_at']??null,$c['id']??null,$c['revision_fila']??null,$c['contado_en']??null,$physical,$c['estado']??null,$c['pendiente_estado']??null,$c['reverificar']??null,$analysis,$row['localizacion'],$reason],JSON_THROW_ON_ERROR));
+   $v=$validaciones[$k]??null;
+   if($v&&hash_equals($v['huella'],$row['huella_cierre'])&&!$row['reserva_activa']&&!isset($duplicates[$k])){
+    $row['validacion_cierre']=$v;$row['fisico_original']=$physical;$row['revision_original']=$reason;$physical=(int)$v['fisico_corte'];$counted=true;$done=true;$reason='';
+    $row['fisico']=$physical;$row['fisico_conciliado']=$physical;$row['diferencia']=$physical-$system;$row['revision']='';$row['finalizado']=true;$row['pendiente_estado']='ACLARADO';
+    $analysis['fisico_conciliado']=$physical;$analysis['diferencia']=$physical-$system;
+    if($c===null){$row['capturado_por']=$v['usuario_nombre'];$row['contado_en']=$v['validado_en'];}
+   }$rows[]=$row;
    $capt+=(int)$counted;$final+=(int)$done;$review+=(int)($reason!=='');$pid=$row['producto_id'];if(!isset($products[$pid]))$products[$pid]=['codigo'=>$row['codigo'],'descripcion'=>$row['descripcion'],'sistema'=>0,'fisico'=>0,'total'=>0,'capturados'=>0,'finalizados'=>0,'revision'=>0,'distribucion'=>false,'filas'=>[]];$p=&$products[$pid];$p['sistema']+=$system;$p['fisico']+=$analysis['fisico_conciliado']??0;$p['total']++;$p['capturados']+=(int)$counted;$p['finalizados']+=(int)$done;$p['revision']+=(int)($reason!=='');$p['distribucion']=$p['distribucion']||($counted&&$analysis['diferencia']!==null&&$analysis['diferencia']!==0);$p['filas'][]=$row;unset($p);
    foreach(['total'=>1,'capturados'=>(int)$counted,'finalizados'=>(int)$done] as $f=>$v){$a=$row['rack'];$b=$row['nivel'];$z=$row['zona'];$racks[$a][$b][$z][$f]=($racks[$a][$b][$z][$f]??0)+$v;}
   }
@@ -138,6 +148,7 @@ class InventariosControlController {
   $pending=$this->q("SELECT p.* FROM inventarios_pendientes_localizacion p JOIN inventarios_area a ON a.id=p.inventario_id WHERE a.jornada_id=? AND a.estado<>'CANCELADO'",[$id])->fetchAll(PDO::FETCH_ASSOC);$by=[];foreach($pending as $pr)$by[(int)$pr['producto_id']][]=$pr;$s['pendientes_localizacion']=0;$s['pendientes_efectivos']=[];
   $s['reconteos_cuadrados']=[];
   foreach($s['productos'] as &$p){$p['pendientes_localizacion']=0;foreach($by[$p['producto_id']]??[] as $pr){$result=json_decode((string)$pr['resolucion_json'],true);$result=is_array($result)?$result:[];$row=null;foreach($p['filas'] as $f)if((int)($f['detalle_id']??0)===(int)$pr['detalle_id']){$row=$f;break;}
+   if($row&&!empty($row['validacion_cierre'])){continue;}
    $safe=$row&&InventariosReconteos::sinVinculos($row,$p['filas']);
    $local=($result['tipo']??'')==='RECONTEO_LOCAL';
    $closed=$pr['estado']==='ACLARADO'&&$local&&$safe&&InventariosReconteos::vigente($row,$result);
@@ -151,7 +162,7 @@ class InventariosControlController {
  // Regularización de ceros confirmados actualmente en niveles finalizados.
  // Conserva el alcance, las capturas previas y las incidencias de cada ubicación.
  public function analizarCerosHistoricos(int $id,array $u,bool $lock=false): array {
-  $this->soloAdmin($u);$j=$this->jornada($id,$lock);
+  $this->permisoCierre($u);$j=$this->jornada($id,$lock);
   if($j['cerrado_en']||$j['fusionada_en_id'])throw new DomainException('La jornada debe estar abierta y no integrada.');
   $suffix=$lock?' FOR UPDATE':'';
   $heads=$this->q("SELECT * FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND estado<>'CANCELADO'".$suffix,[$id])->fetchAll(PDO::FETCH_ASSOC);
@@ -184,7 +195,7 @@ class InventariosControlController {
   }return $out;
  }
  public function resolverCerosHistoricos(int $id,array $keys,array $u): int {
-  $this->soloAdmin($u);$keys=array_values(array_unique($keys));if(!$keys||count($keys)>500)throw new DomainException('Selecciona entre 1 y 500 registros verificados.');
+  $this->permisoCierre($u);$keys=array_values(array_unique($keys));if(!$keys||count($keys)>500)throw new DomainException('Selecciona entre 1 y 500 registros verificados.');
   $this->db->beginTransaction();try{
    $rows=$this->analizarCerosHistoricos($id,$u,true);$n=0;$folios=[];
    foreach($keys as $key){if(!is_string($key)||!isset($rows[$key])||$rows[$key]['motivo']!=='')throw new DomainException('La selección cambió o contiene una incidencia. Analiza nuevamente.');$r=$rows[$key];$h=$r['folio'];
@@ -193,16 +204,16 @@ class InventariosControlController {
     }else{
      $this->q('INSERT INTO inventarios_area_detalle (inventario_id,producto_id,codigo,descripcion,rack,nivel,zona,existencia,existencia_inicial,fisico,existencia_al_contar,contado_en,capturado_por,capturado_usuario_id,revision_fila) VALUES (?,?,?,?,?,?,?,0,?,0,0,NOW(),?,?,1)',[$h,$r['producto_id'],$r['codigo'],$r['descripcion'],$r['rack'],$r['nivel'],$r['zona'],$r['existencia'],$u['nombre'],$u['id']]);$detail=(int)$this->db->lastInsertId();
     }
-    auditInventarios($this->db,$u,'Control','REGULARIZAR_CERO_HISTORICO','inventario_area',$h,'No hay existencia en sistema ni en físico en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],null,['fisico'=>0,'existencia'=>0],['detalle_id'=>$detail,'producto_id'=>$r['producto_id'],'jornada_id'=>$id,'rack'=>$r['rack'],'nivel'=>$r['nivel'],'zona'=>$r['zona'],'existencia_original'=>$r['existencia'],'confirmacion'=>'Administrador confirmó ausencia física actual; regularización del folio finalizado']);$folios[$h]=true;$n++;
+    auditInventarios($this->db,$u,'Control','REGULARIZAR_CERO_HISTORICO','inventario_area',$h,'No hay existencia en sistema ni en físico en R'.$r['rack'].'N'.$r['nivel'].'Z'.$r['zona'],null,['fisico'=>0,'existencia'=>0],['detalle_id'=>$detail,'producto_id'=>$r['producto_id'],'jornada_id'=>$id,'rack'=>$r['rack'],'nivel'=>$r['nivel'],'zona'=>$r['zona'],'existencia_original'=>$r['existencia'],'confirmacion'=>'Usuario autorizado confirmó ausencia física actual; regularización del folio finalizado']);$folios[$h]=true;$n++;
    }
    foreach(array_keys($folios) as $h)$this->q('UPDATE inventarios_area SET version=version+1,actualizado_en=NOW() WHERE id=?',[$h]);
    $this->db->commit();return $n;
   }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
  public function analizarRegularizacion(int $id,array $u,array $summary): array {
-  $this->soloAdmin($u);$zeros=$this->analizarCerosHistoricos($id,$u);$result=['ceros'=>$zeros,'salidas'=>[],'localizadas'=>[],'manual'=>[]];
+  $this->permisoCierre($u);$zeros=$this->analizarCerosHistoricos($id,$u);$result=['ceros'=>$zeros,'salidas'=>[],'localizadas'=>[],'manual'=>[]];
   foreach($summary['productos'] as $p)foreach($p['filas'] as $r){
-   $key=self::key($r);$open=!empty($summary['pendientes_efectivos'][(int)($r['detalle_id']??0)])||in_array($r['pendiente_estado']??'',['PENDIENTE','RECONTEO'],true);
+   $key=self::key($r);if(!empty($r['validacion_cierre'])){unset($result['ceros'][$key]);continue;}$open=!empty($summary['pendientes_efectivos'][(int)($r['detalle_id']??0)])||in_array($r['pendiente_estado']??'',['PENDIENTE','RECONTEO'],true);
    $ok=$r['fisico']!==null&&!empty($r['finalizado'])&&empty($r['revision'])&&$r['diferencia']!==null;
    $out=array_values(array_filter($r['movimientos']??[],fn($m)=>($m['tipo']??'')==='SALIDA'&&isset($m['delta'])&&(int)$m['delta']<0));
    if($ok&&$out)$result['salidas'][$key]=$r+['texto'=>InventariosMovimientos::text($r)];
@@ -211,5 +222,33 @@ class InventariosControlController {
    if(!$ok||$open){$why=$zeros[$key]['motivo']??'';if(!$why)$why=$r['revision']?:($open?'Localización o reconteo pendiente':($r['fisico']===null?'Sin captura física; requiere revisar alcance':'Conteo no finalizado o diferencia no comparable'));$result['manual'][$key]=$r+['motivo_regularizacion'=>$why,'folio_revision'=>$zeros[$key]['folio']??0];}
   }return $result;
  }
- public function cerrar($id,array $u){$this->db->beginTransaction();try{$j=$this->jornada($id,true);if($j['cerrado_en'])throw new DomainException('Jornada cerrada.');$s=$this->resumen($id);if(!empty($s['pendientes_localizacion']))throw new DomainException('Hay pendientes de localización sin resolver.');if(!$s['total']||$s['finalizados']!==$s['total']||$s['revision'])throw new DomainException('Hay ubicaciones pendientes o movimientos por verificar.');if(!empty($s['justificaciones']['pendientes']))throw new DomainException('Hay diferencias de ubicación sin justificación registrada.');$this->q('UPDATE inventarios_jornadas SET cerrado_en=NOW(),resumen_json=? WHERE id=?',[json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);auditInventarios($this->db,$u,'Control','CERRAR_JORNADA','inventario_jornada',$id,'Cerró la jornada '.$j['nombre'],['estado'=>'ABIERTA'],['estado'=>'CERRADA','total'=>$s['total'],'finalizados'=>$s['finalizados']]);$this->db->commit();}catch(Throwable $e){$this->db->rollBack();throw $e;}}
+ public function validarCierre(int $id,array $keys,array $datos,string $motivo,array $u): int {
+  $this->permisoCierre($u);$keys=array_values(array_unique($keys));$motivo=trim($motivo);
+  if(!$keys||count($keys)>200||strlen($motivo)<10||strlen($motivo)>2000)throw new DomainException('Selecciona hasta 200 registros e indica la evidencia de revisión (10 a 2000 caracteres).');
+  $this->db->beginTransaction();try{
+   $j=$this->jornada($id,true);if($j['cerrado_en']||$j['fusionada_en_id'])throw new DomainException('Jornada no disponible.');
+   $this->q("SELECT id FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 FOR UPDATE",[$id])->fetchAll();
+   $this->q("SELECT d.id FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 FOR UPDATE",[$id])->fetchAll();
+   $this->q("SELECT pe.producto_id FROM producto_existencias pe WHERE UPPER(TRIM(pe.sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') FOR UPDATE")->fetchAll();
+   $s=$this->resumen($id);$rows=[];foreach($s['productos'] as $p)foreach($p['filas'] as $r)$rows[self::key($r)]=$r;
+   $n=0;foreach($keys as $key){$r=$rows[$key]??null;$d=$datos[$key]??[];
+    if(!$r||!is_array($d)||!hash_equals($r['huella_cierre'],(string)($d['huella']??''))||!empty($r['validacion_cierre'])||$r['reserva_activa'])throw new DomainException('El registro cambió, está reservado o ya fue validado. Actualiza el análisis.');
+    if(str_contains($r['revision'],'duplicados'))throw new DomainException('Resuelve los conteos duplicados antes del cierre.');
+    if($r['finalizado']&&$r['revision']===''&&$r['diferencia']!==null&&empty($s['pendientes_efectivos'][(int)($r['detalle_id']??0)]))throw new DomainException('El registro ya es comparable.');
+    $f=filter_var($d['fisico']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>2147483647]]);
+    if($f===false)throw new DomainException('Indica la cantidad física comprobada al corte para cada registro.');
+    $invalid=!$r['rack']||!$r['nivel']||!$r['zona'];
+    if($invalid&&($r['sistema']!==0||$f!==0))throw new DomainException('La mercancía sin ubicación válida debe localizarse primero; solo se admite cero confirmado.');
+    if(!$invalid&&!$r['finalizado']){
+     if($r['conteo_id']||!$this->q("SELECT 1 FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND rack=? AND nivel=? AND zona=0 AND estado='FINALIZADO' LIMIT 1",[$id,$r['rack'],$r['nivel']])->fetchColumn())throw new DomainException('Finaliza el conteo del nivel antes de validar.');
+    }
+    if($r['fisico']===null&&($r['sistema']!==0||$f!==0))throw new DomainException('Un registro sin captura solo admite ausencia física confirmada; realiza el conteo si hay mercancía.');
+    $nota=trim((string)($d['nota']??''));if(strlen($nota)>2000)throw new DomainException('Observación demasiado larga.');
+    $texto=$motivo.($nota!==''?' | '.$nota:'');
+    $this->q('INSERT INTO inventarios_validacion_cierre(jornada_id,clave,huella,fisico_corte,sistema_corte,motivo,usuario_id,usuario_nombre,evidencia_json) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE huella=VALUES(huella),fisico_corte=VALUES(fisico_corte),sistema_corte=VALUES(sistema_corte),motivo=VALUES(motivo),usuario_id=VALUES(usuario_id),usuario_nombre=VALUES(usuario_nombre),evidencia_json=VALUES(evidencia_json),validado_en=NOW()',[$id,$key,$r['huella_cierre'],$f,$r['sistema'],$texto,$u['id'],$u['nombre'],json_encode($r,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
+    auditInventarios($this->db,$u,'Control','VALIDAR_CIERRE','inventario_jornada',$id,'Validación definitiva de '.$r['codigo'],$r,['fisico_corte'=>$f,'sistema_corte'=>$r['sistema'],'diferencia'=>$f-$r['sistema'],'motivo'=>$texto],['jornada_id'=>$id,'producto_id'=>$r['producto_id'],'detalle_id'=>$r['detalle_id'],'clave'=>$key]);$n++;
+   }$this->db->commit();return $n;
+  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+ }
+ public function cerrar($id,array $u){$this->permisoCierre($u);$this->db->beginTransaction();try{$j=$this->jornada($id,true);if($j['cerrado_en']||$j['fusionada_en_id'])throw new DomainException('Jornada cerrada.');if($this->q("SELECT 1 FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND estado='EN_PROCESO' LIMIT 1",[$id])->fetchColumn())throw new DomainException('Hay folios todavía en proceso. Finalízalos antes del cierre.');$this->q("SELECT pe.producto_id FROM producto_existencias pe WHERE UPPER(TRIM(pe.sucursal)) COLLATE utf8mb4_general_ci IN ('CIUDAD HIDALGO','CD HIDALGO') FOR UPDATE")->fetchAll();$s=$this->resumen($id);foreach($s['productos'] as $p)foreach($p['filas'] as $r)if(!empty($r['reserva_activa']))throw new DomainException('Hay capturas reservadas. Libera los productos antes de cerrar.');if(!empty($s['pendientes_localizacion']))throw new DomainException('Hay pendientes de localización sin resolver.');if(!$s['total']||$s['finalizados']!==$s['total']||$s['revision'])throw new DomainException('Hay ubicaciones pendientes o movimientos por verificar.');if(!empty($s['justificaciones']['pendientes']))throw new DomainException('Hay diferencias de ubicación sin justificación registrada.');$this->q('UPDATE inventarios_jornadas SET cerrado_en=NOW(),resumen_json=? WHERE id=?',[json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$id]);auditInventarios($this->db,$u,'Control','CERRAR_JORNADA','inventario_jornada',$id,'Cerró la jornada '.$j['nombre'],['estado'=>'ABIERTA'],['estado'=>'CERRADA','total'=>$s['total'],'finalizados'=>$s['finalizados']]);$this->db->commit();}catch(Throwable $e){$this->db->rollBack();throw $e;}}
 }
