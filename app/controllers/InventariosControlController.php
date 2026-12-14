@@ -116,11 +116,19 @@ class InventariosControlController {
  }
  public function resumen($id){$j=$this->jornada($id);if($j['fusionada_en_id'])throw new DomainException('Jornada reunida en #'.$j['fusionada_en_id'].'. Consulta la jornada de destino.');if($j['cerrado_en'])return self::normalizarJustificacionesHistoricas(json_decode($j['resumen_json'],true,512,JSON_THROW_ON_ERROR));
   $live=$this->live();$scope=[];foreach($this->q('SELECT * FROM inventarios_jornada_alcance WHERE jornada_id=?',[$id])->fetchAll(PDO::FETCH_ASSOC) as $r)$scope[self::key($r)]=$r;
+  $alcanceInicial=$scope;
   // Incluye nuevas ubicaciones y productos detectados durante la jornada.
   foreach($live as $k=>$r)if(isset($scope[$k])||(int)$r['existencia']!==0)$scope[$k]=$r;
   $counts=$this->q("SELECT d.*,(SELECT estado FROM inventarios_pendientes_localizacion pl WHERE pl.detalle_id=d.id) pendiente_estado,a.estado,a.conteo,a.id conteo_id,a.creado_en FROM inventarios_area_detalle d JOIN inventarios_area a ON a.id=d.inventario_id WHERE a.jornada_id=? AND a.almacen_id=1 AND a.estado<>'CANCELADO' ORDER BY a.conteo DESC,a.id DESC",[$id])->fetchAll(PDO::FETCH_ASSOC);
   $chosen=[];$seen=[];$duplicates=[];foreach($counts as $r){$k=self::key($r);$round=$k.':'.$r['conteo'];if(isset($seen[$round]))$duplicates[$k]=true;$seen[$round]=true;if(!isset($chosen[$k]))$chosen[$k]=$r;if(!isset($scope[$k]))$scope[$k]=$r;}
-  $moves=InventariosMovimientos::load($this->db,array_values($chosen));
+  // Consultar también productos nuevos sin detalle, desde el inicio de la jornada.
+  $niveles=[];foreach($this->q("SELECT id,rack,nivel,estado,finalizado_en FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND zona=0 AND estado<>'CANCELADO' ORDER BY id",[$id])->fetchAll(PDO::FETCH_ASSOC) as $h)$niveles[$h['rack'].':'.$h['nivel']][]=$h;
+  $candidatos=[];$paraMovimientos=array_values($chosen);
+  foreach($scope as $k=>$r){$hs=$niveles[$r['rack'].':'.$r['nivel']]??[];
+   if(isset($chosen[$k])||!isset($live[$k])||(int)$live[$k]['existencia']<=0||(int)($alcanceInicial[$k]['existencia']??0)!==0||count($hs)!==1||$hs[0]['estado']!=='FINALIZADO'||empty($hs[0]['finalizado_en']))continue;
+   $candidatos[$k]=$hs[0];$paraMovimientos[]=array_replace($r,['fisico'=>0,'contado_en'=>$j['creado_en']]);
+  }
+  $moves=InventariosMovimientos::load($this->db,$paraMovimientos);
   // Evidence of an explicit localization, scoped to this journey. Never changes stock.
   $links=[];foreach($this->q("SELECT metadata,datos_nuevos FROM auditoria_movimientos WHERE almacen_id=1 AND accion='LOCALIZAR_DIFERENCIA' AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.jornada_id'))=? ORDER BY id",[(string)$id])->fetchAll(PDO::FETCH_ASSOC) as $event){
    $m=json_decode((string)$event['metadata'],true);$v=json_decode((string)$event['datos_nuevos'],true);
@@ -130,9 +138,11 @@ class InventariosControlController {
   $now=(string)$this->q('SELECT NOW()')->fetchColumn();$rows=[];$products=[];$racks=[];$capt=0;$final=0;$review=0;
   foreach($scope as $k=>$r){$c=$chosen[$k]??null;$l=$live[$k]??null;$system=(int)($l['existencia']??0);$physical=$c&&$c['fisico']!==null?(int)$c['fisico']:null;$counted=$physical!==null;$done=$counted&&$c['estado']==='FINALIZADO';$reason='';
    $analysis=$counted?InventariosMovimientos::calculate($c,$system,$moves[$r['producto_id']]??[],(string)($l['updated_at']??'')):['fisico_conciliado'=>null,'diferencia'=>null,'revision'=>'','movimientos'=>[],'neto'=>0];
+   $entrada=null;if(isset($candidatos[$k])){$h=$candidatos[$k];$entrada=InventariosMovimientos::entradaPosterior($r,$system,$moves[$r['producto_id']]??[],(string)$j['creado_en'],(string)$h['finalizado_en'],(int)($alcanceInicial[$k]['existencia']??0));if($entrada){$entrada['folio_nivel']=(int)$h['id'];$analysis['movimientos']=$entrada['movimientos'];$analysis['neto']=$entrada['neto'];$analysis['entrada_posterior']=$entrada;}}
    $reason=(!$r['rack']||!$r['nivel']||!$r['zona'])?'Sin ubicación válida':$analysis['revision'];
    if(isset($duplicates[$k])){$reason='Conteos duplicados en la misma ronda: revisar';$done=false;}
    $row=['producto_id'=>(int)$r['producto_id'],'codigo'=>$r['codigo'],'descripcion'=>$r['descripcion'],'rack'=>(int)$r['rack'],'nivel'=>(int)$r['nivel'],'zona'=>(int)$r['zona'],'sistema'=>$system,'fisico'=>$physical,'fisico_conciliado'=>$analysis['fisico_conciliado'],'movimientos'=>$analysis['movimientos'],'neto'=>$analysis['neto'],'diferencia'=>$reason===''?$analysis['diferencia']:null,'finalizado'=>$done,'revision'=>$reason,'conteo_id'=>$c['conteo_id']??null,'detalle_id'=>$c['id']??null,'contado_en'=>$c['contado_en']??null,'capturado_por'=>$c['capturado_por']??null,'ronda'=>$c['conteo']??null,'encontrado_fisico'=>(int)($c['encontrado_fisico']??0),'pendiente_estado'=>$c['pendiente_estado']??null,'referencia_captura'=>$c['existencia_al_contar']??null,'reserva_activa'=>!empty($c['reserva_hasta'])&&$c['reserva_hasta']>$now,'localizacion'=>$links[(int)($c['id']??0)]??null];
+   if($entrada)$row['entrada_posterior']=$entrada;
    $row['huella_cierre']=hash('sha256',json_encode([$k,$system,$l['updated_at']??null,$c['id']??null,$c['revision_fila']??null,$c['contado_en']??null,$physical,$c['estado']??null,$c['pendiente_estado']??null,$c['reverificar']??null,$analysis,$row['localizacion'],$reason],JSON_THROW_ON_ERROR));
    $v=$validaciones[$k]??null;
    if($v&&hash_equals($v['huella'],$row['huella_cierre'])&&!$row['reserva_activa']&&!isset($duplicates[$k])){
@@ -213,9 +223,9 @@ class InventariosControlController {
  public function analizarRegularizacion(int $id,array $u,array $summary): array {
   $this->permisoCierre($u);$zeros=$this->analizarCerosHistoricos($id,$u);$result=['ceros'=>$zeros,'salidas'=>[],'localizadas'=>[],'manual'=>[]];
   foreach($summary['productos'] as $p)foreach($p['filas'] as $r){
-   $key=self::key($r);if(!empty($r['validacion_cierre'])){unset($result['ceros'][$key]);continue;}$open=!empty($summary['pendientes_efectivos'][(int)($r['detalle_id']??0)])||in_array($r['pendiente_estado']??'',['PENDIENTE','RECONTEO'],true);
+   $key=self::key($r);if(!empty($r['validacion_cierre'])){unset($result['ceros'][$key]);if(!empty($r['entrada_posterior']))$result['salidas'][$key]=$r+['texto'=>'Entrada posterior validada documentalmente. '.InventariosMovimientos::text($r)];continue;}$open=!empty($summary['pendientes_efectivos'][(int)($r['detalle_id']??0)])||in_array($r['pendiente_estado']??'',['PENDIENTE','RECONTEO'],true);
    $ok=$r['fisico']!==null&&!empty($r['finalizado'])&&empty($r['revision'])&&$r['diferencia']!==null;
-   $out=array_values(array_filter($r['movimientos']??[],fn($m)=>($m['tipo']??'')==='SALIDA'&&isset($m['delta'])&&(int)$m['delta']<0));
+   $out=array_values(array_filter($r['movimientos']??[],fn($m)=>in_array($m['tipo']??'',['ENTRADA','SALIDA'],true)&&isset($m['delta'])));
    if($ok&&$out)$result['salidas'][$key]=$r+['texto'=>InventariosMovimientos::text($r)];
    if($ok&&!$open&&$p['diferencia']===0&&!empty($r['localizacion'])&&!$p['revision']&&$p['finalizados']===$p['total'])$result['localizadas'][$key]=$r;
    if(isset($zeros[$key])&&$zeros[$key]['motivo']==='')continue;
@@ -242,9 +252,9 @@ class InventariosControlController {
     if(!$invalid&&!$r['finalizado']){
      if($r['conteo_id']||!$this->q("SELECT 1 FROM inventarios_area WHERE jornada_id=? AND almacen_id=1 AND rack=? AND nivel=? AND zona=0 AND estado='FINALIZADO' LIMIT 1",[$id,$r['rack'],$r['nivel']])->fetchColumn())throw new DomainException('Finaliza el conteo del nivel antes de validar.');
     }
-    if($r['fisico']===null&&($r['sistema']!==0||$f!==0))throw new DomainException('Un registro sin captura solo admite ausencia física confirmada; realiza el conteo si hay mercancía.');
+    if($r['fisico']===null&&($r['sistema']!==0||$f!==0)&&!( !empty($r['entrada_posterior'])&&$f===$r['sistema'] ))throw new DomainException('Sin captura: solo se admite cero confirmado o entrada posterior comprobada documentalmente.');
     $nota=trim((string)($d['nota']??''));if(strlen($nota)>2000)throw new DomainException('Observación demasiado larga.');
-    $texto=$motivo.($nota!==''?' | '.$nota:'');
+    $texto=$motivo.($nota!==''?' | '.$nota:'');if(!empty($r['entrada_posterior']))$texto='Entrada posterior al cierre del nivel #'.$r['entrada_posterior']['folio_nivel'].' ('.$r['entrada_posterior']['corte_nivel'].'). Existencia de referencia al conteo: 0; saldo documental al corte: '.$f.'. Sin nueva captura física. '.InventariosMovimientos::text(array_replace($r,['fisico_conciliado'=>$f])).' | '.$texto;
     $this->q('INSERT INTO inventarios_validacion_cierre(jornada_id,clave,huella,fisico_corte,sistema_corte,motivo,usuario_id,usuario_nombre,evidencia_json) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE huella=VALUES(huella),fisico_corte=VALUES(fisico_corte),sistema_corte=VALUES(sistema_corte),motivo=VALUES(motivo),usuario_id=VALUES(usuario_id),usuario_nombre=VALUES(usuario_nombre),evidencia_json=VALUES(evidencia_json),validado_en=NOW()',[$id,$key,$r['huella_cierre'],$f,$r['sistema'],$texto,$u['id'],$u['nombre'],json_encode($r,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]);
     auditInventarios($this->db,$u,'Control','VALIDAR_CIERRE','inventario_jornada',$id,'Validación definitiva de '.$r['codigo'],$r,['fisico_corte'=>$f,'sistema_corte'=>$r['sistema'],'diferencia'=>$f-$r['sistema'],'motivo'=>$texto],['jornada_id'=>$id,'producto_id'=>$r['producto_id'],'detalle_id'=>$r['detalle_id'],'clave'=>$key]);$n++;
    }$this->db->commit();return $n;

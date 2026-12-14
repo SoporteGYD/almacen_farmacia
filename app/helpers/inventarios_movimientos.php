@@ -52,6 +52,23 @@ final class InventariosMovimientos {
         if($result['revision']!==''){$result['fisico_conciliado']=null;$result['diferencia']=null;}else{$result['fisico_conciliado']=$physical+$net;$result['diferencia']=$physical+$net-$stock;}
         return $result;
     }
+    /** Evidence only: no physical capture is manufactured. Require zero at journey
+     * start, no relevant movement until level closure and a fully explained balance. */
+    public static function entradaPosterior(array $r,int $stock,array $moves,string $inicio,string $corte,int $inicial): ?array {
+        if($stock<=0||$inicial!==0||$inicio===''||$corte<$inicio||empty($r['rack'])||empty($r['nivel'])||empty($r['zona']))return null;
+        $loc=(int)$r['rack'].':'.(int)$r['nivel'].':'.(int)$r['zona'];
+        foreach($moves as $m){
+            $ml=self::location($m['ubicacion']??null);
+            if($ml!==null&&$ml!==$loc)continue;
+            if($ml===null||($m['created_at']??'')<=$corte)return null;
+        }
+        $base=array_replace($r,['fisico'=>0,'contado_en'=>$corte,'existencia'=>0,'existencia_al_contar'=>0,'reverificar'=>0]);
+        $a=self::calculate($base,$stock,$moves);
+        if($a['revision']!==''||$a['diferencia']!==0||!$a['movimientos']||$a['movimientos'][0]['tipo']!=='ENTRADA')return null;
+        $balance=0;foreach($a['movimientos'] as $m){if($m['delta']===null||trim((string)$m['tipo_documento'])==='')return null;$balance+=$m['delta'];if($balance<0)return null;}
+        $a['entrada_posterior']=true;$a['corte_nivel']=$corte;$a['referencia_inicial']=0;
+        return $a;
+    }
     public static function saved(array $r): array {
         $data=json_decode((string)($r['movimientos_conciliados_json']??''),true);
         if(is_array($data)&&array_key_exists('diferencia',$data))return $data;

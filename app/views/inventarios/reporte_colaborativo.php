@@ -19,7 +19,7 @@ foreach($s['productos'] as $p){
  if($tipo==='general'){
   $mapGeneral=inventariosReporteObservaciones($p);
   foreach($p['filas'] as $f){$notes=[];$rr=$mapGeneral[(int)($f['detalle_id']??0)]??null;
-   if(!empty($f['validacion_cierre'])){$v=$f['validacion_cierre'];$notes[]='Validación definitiva: físico al corte '.$v['fisico_corte'].', sistema '.$v['sistema_corte'].'. Físico original: '.($f['fisico_original']===null?'sin captura previa':$f['fisico_original']).'. '.$v['motivo'].' · '.$v['usuario_nombre'].' · '.$v['validado_en'];}
+   if(!empty($f['validacion_cierre'])){$v=$f['validacion_cierre'];$notes[]=(!empty($f['entrada_posterior'])?'Entrada posterior validada: saldo documental al corte ':'Validación definitiva: físico al corte ').$v['fisico_corte'].', sistema '.$v['sistema_corte'].'. Físico original: '.($f['fisico_original']===null?'sin captura previa':$f['fisico_original']).'. '.$v['motivo'].' · '.$v['usuario_nombre'].' · '.$v['validado_en'];}
    if($rr&&!empty($f['detalle_id'])&&$rr['nota']!=='')$notes[]=$rr['nota'];
    if($f['sistema']===0&&$f['fisico']===0&&empty($f['revision']))$notes[]='No hay existencia en sistema ni en físico en esta ubicación.';
    if(!empty($f['movimientos']))$notes[]=(!empty($f['validacion_cierre'])?'Movimientos históricos revisados: ':'').InventariosMovimientos::text($f);
@@ -37,7 +37,7 @@ foreach($s['productos'] as $p){
   if(in_array($tipo,['diferencias','ubicaciones'],true))$estado.=' · General: '.$p['estado'].$label.' ('.($p['diferencia']===null?'por verificar':(($p['diferencia']>0?'+':'').$p['diferencia'])).')';
   if($rr)$estado.=' · '.$rr['nota'];if(!empty($f['validacion_cierre'])){$v=$f['validacion_cierre'];$estado.=' · Validación definitiva: '.$v['motivo'].' · '.$v['usuario_nombre'].' · '.$v['validado_en'].' · Físico original: '.($f['fisico_original']===null?'sin captura previa':$f['fisico_original']);}
   if($pend)$estado.=' · PENDIENTE DE LOCALIZACIÓN / RECONTEO (no definitivo)';
-  if(!empty($f['movimientos']))$estado.=' · Físico original: '.$f['fisico'].' · '.InventariosMovimientos::text($f);
+  if(!empty($f['movimientos']))$estado.=' · '.(!empty($f['entrada_posterior'])?'Entrada posterior: sin captura física original':'Físico original: '.$f['fisico']).' · '.InventariosMovimientos::text($f);
   $filas[]=['codigo'=>$f['codigo'],'descripcion'=>$f['descripcion'],'ubicacion'=>$ubicacion,'sistema'=>$tipo!=='ubicaciones'?($rr['sistema_reporte']??$f['sistema']):$f['sistema'],'fisico'=>$tipo!=='ubicaciones'&&isset($rr['fisico_reporte'])?$rr['fisico_reporte']:(array_key_exists('fisico_conciliado',$f)?$f['fisico_conciliado']:$f['fisico']),'diferencia'=>$reportDiff,'estado'=>$estado,'rack'=>$f['rack'],'nivel'=>$f['nivel'],'zona'=>$f['zona'],'autor'=>$f['capturado_por']??'','pendiente'=>$pend];
  }
 }
