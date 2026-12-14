@@ -8,6 +8,19 @@ class InventariosControlController {
  public function __construct(?PDO $db=null){$this->db=$db??(new Database())->connect();}
  private function q($sql,$args=[]){$s=$this->db->prepare($sql);$s->execute($args);return $s;}
  public function jornadas(){return $this->q("SELECT id,nombre,creado_en,cerrado_en,fusionada_en_id, CASE WHEN JSON_VALID(resumen_json) THEN JSON_EXTRACT(resumen_json,'$.cancelada') ELSE NULL END cancelada FROM inventarios_jornadas ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);}
+ public function bitacoraJornadas(array $u): array {
+  $this->permisoCierre($u);
+  return $this->q("SELECT id,nombre,creado_en,cerrado_en,usuario_nombre,fusionada_en_id,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_UNQUOTE(JSON_EXTRACT(resumen_json,'$.cancelada')) END cancelada,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_UNQUOTE(JSON_EXTRACT(resumen_json,'$.cierre.usuario_nombre')) END cierre_nombre,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_UNQUOTE(JSON_EXTRACT(resumen_json,'$.cierre.rol')) END cierre_rol,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_UNQUOTE(JSON_EXTRACT(resumen_json,'$.total')) END total,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_UNQUOTE(JSON_EXTRACT(resumen_json,'$.capturados')) END capturados,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_UNQUOTE(JSON_EXTRACT(resumen_json,'$.finalizados')) END finalizados,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_UNQUOTE(JSON_EXTRACT(resumen_json,'$.revision')) END revision,
+    CASE WHEN JSON_VALID(resumen_json) THEN JSON_CONTAINS_PATH(resumen_json,'all','$.productos','$.racks','$.total') ELSE 0 END tiene_resumen
+    FROM inventarios_jornadas WHERE cerrado_en IS NOT NULL ORDER BY creado_en DESC,id DESC")->fetchAll(PDO::FETCH_ASSOC);
+ }
  public function jornada($id,$lock=false){$j=$this->q('SELECT * FROM inventarios_jornadas WHERE id=?'.($lock?' FOR UPDATE':''),[$id])->fetch(PDO::FETCH_ASSOC);if(!$j)throw new DomainException('Jornada no encontrada.');return $j;}
  private static function key($r){return $r['producto_id'].':'.$r['rack'].':'.$r['nivel'].':'.$r['zona'];}
  public function live(){
