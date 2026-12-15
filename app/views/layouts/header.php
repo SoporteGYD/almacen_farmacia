@@ -449,6 +449,7 @@ $puedeRecibirTickets =
                 <a href="inventarios_control.php">Control de Inventarios</a>
                 <a href="inventarios_pendientes.php">Pendientes de localización y reconteo</a>
                 <a href="inventarios_control.php#reportes">Reportes de Inventarios</a>
+                <a href="inventarios_historial_admin.php">Historial de acciones ADMIN</a>
             </div></details><?php endif; ?>
             <?php if ((!$esGerente && !$esConsulta && !$esJefeAlmacen) || $esAdmin): ?>
             <details class="gd-group"><summary>Reportes e historiales</summary><div class="gd-dropdown">
