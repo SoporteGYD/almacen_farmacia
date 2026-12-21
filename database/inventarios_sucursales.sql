@@ -43,3 +43,27 @@ CREATE TABLE IF NOT EXISTS inventarios_suc_auditoria (
  datos LONGTEXT NOT NULL,creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  KEY ix_imp(importacion_id,id),KEY ix_j(jornada_id,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- V2 instalación limpia (incluye V1). IDs internos del módulo, no almacenes.id.
+INSERT IGNORE INTO inventarios_sucursales(id,nombre) VALUES (3,'Ciudad Hidalgo'),(4,'Tuxtla Gutiérrez');
+CREATE TABLE IF NOT EXISTS inventarios_suc_ciclos (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,nombre VARCHAR(150) NOT NULL,activa TINYINT NULL DEFAULT 1 UNIQUE,creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,creado_por VARCHAR(150) NOT NULL,cerrado_en DATETIME NULL,cerrado_por VARCHAR(150) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS inventarios_suc_ciclo_jornadas (
+ ciclo_id BIGINT UNSIGNED NOT NULL,jornada_id BIGINT UNSIGNED NOT NULL UNIQUE,sucursal_id TINYINT UNSIGNED NOT NULL,PRIMARY KEY(ciclo_id,sucursal_id),FOREIGN KEY(ciclo_id) REFERENCES inventarios_suc_ciclos(id),FOREIGN KEY(jornada_id) REFERENCES inventarios_suc_jornadas(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS inventarios_suc_areas (
+ jornada_id BIGINT UNSIGNED NOT NULL,area VARCHAR(20) NOT NULL,cerrado_en DATETIME NULL,cerrado_por VARCHAR(150) NULL,PRIMARY KEY(jornada_id,area),FOREIGN KEY(jornada_id) REFERENCES inventarios_suc_jornadas(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS inventarios_suc_equipos (
+ jornada_id BIGINT UNSIGNED NOT NULL,area VARCHAR(20) NOT NULL,usuario_id INT NOT NULL,PRIMARY KEY(jornada_id,area,usuario_id),FOREIGN KEY(jornada_id,area) REFERENCES inventarios_suc_areas(jornada_id,area)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS inventarios_suc_bodega_ref (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,jornada_id BIGINT UNSIGNED NOT NULL,producto_id INT NOT NULL,codigo VARCHAR(150) NOT NULL,barras VARCHAR(150) NOT NULL,descripcion VARCHAR(255) NOT NULL,ubicacion VARCHAR(120) NOT NULL,referencia BIGINT NOT NULL,corte DATETIME NOT NULL,UNIQUE KEY uq_loc(jornada_id,producto_id,ubicacion),FOREIGN KEY(jornada_id) REFERENCES inventarios_suc_jornadas(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS inventarios_suc_area_capturas (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,jornada_id BIGINT UNSIGNED NOT NULL,area VARCHAR(20) NOT NULL,ref_id BIGINT UNSIGNED NOT NULL,fisico BIGINT NOT NULL,neto BIGINT NOT NULL DEFAULT 0,ubicacion VARCHAR(255) NOT NULL DEFAULT '',nota TEXT NOT NULL,usuario_nombre VARCHAR(150) NOT NULL,contado_en DATETIME NOT NULL,version INT NOT NULL DEFAULT 1,revisiones INT NOT NULL DEFAULT 0,UNIQUE KEY uq_captura(jornada_id,area,ref_id),FOREIGN KEY(jornada_id,area) REFERENCES inventarios_suc_areas(jornada_id,area)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS inventarios_suc_resultados (
+ jornada_id BIGINT UNSIGNED NOT NULL,tipo VARCHAR(12) NOT NULL,ref_id BIGINT UNSIGNED NOT NULL,motivo TEXT NOT NULL,huella CHAR(64) NOT NULL,PRIMARY KEY(jornada_id,tipo,ref_id),FOREIGN KEY(jornada_id) REFERENCES inventarios_suc_jornadas(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

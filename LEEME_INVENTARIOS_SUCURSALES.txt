@@ -1,94 +1,50 @@
-DISTRIBUCION G&D — INVENTARIO DE SUCURSALES V1
-=============================================
-Primera versión funcional para validar y empezar a trabajar en XAMPP.
-No sobrescribe existencias de Hidalgo ni modifica WinCaja.
+DISTRIBUCION G&D — INVENTARIO GENERAL V2 (PAQUETE COMPLETO)
+Instalación nueva: no requiere instalar V1. No modifica stock ni WinCaja.
+1. Respalda BD y archivos. Extrae este ZIP en la raíz de almacen-farmacia.
+2. Importa database/inventarios_sucursales.sql una sola vez en almacen_farmacia.
+3. Ejecuta desde raíz: & "C:\xampp\php\php.exe" scripts/instalar_menu_inventarios_sucursales.php
+   El instalador modifica los puntos específicos de header.php/auth.php y respalda sus originales.
+4. Ctrl+F5. Área de Inventarios > Inventario de Sucursales, o public/inventarios_sucursales.php.
+   Requiere PhpSpreadsheet, PDO MySQL, extensiones XLSX de PHP y tamaño de POST adecuado.
+   El candado de inventario ciego previo, si está activo, sigue aplicando.
 
-INSTALACIÓN LOCAL
-1. Respaldar la base de datos y los archivos actuales. Extraer el ZIP en la raíz
-   de almacen-farmacia (o la copia local que se esté utilizando).
-2. Importar database/inventarios_sucursales.sql en almacen_farmacia.
-   Crea cinco tablas de trabajo más auditoría (6 en total). Las tablas son
-   independientes; los identificadores 1/2 son propios del módulo, no almacenes.id.
-3. Desde la raíz ejecutar:
-   & "C:\xampp\php\php.exe" scripts/instalar_menu_inventarios_sucursales.php
-   El instalador agrega únicamente el enlace en los dos menús de Inventarios y
-   una ruta permitida en auth.php. Crea respaldos fuera del repositorio y valida
-   la sintaxis antes de escribir. Si los puntos de integración son diferentes,
-   se detiene sin cambiar nada. No reemplaza header.php ni auth.php completos.
-4. Requiere el PhpSpreadsheet que ya se encuentra en vendor del proyecto
-   (composer require phpoffice/phpspreadsheet ^5.7 en el respaldo revisado),
-   sus extensiones PHP, PDO MySQL y un límite de subida/POST y max_allowed_packet
-   suficiente. El módulo acepta XLSX de hasta 10 MB y 60,000 filas; el archivo
-   Toscana de ejemplo pesa aproximadamente 334 KB.
-5. Ctrl+F5 y Área de Inventarios > Inventario de Sucursales (ADMIN),
-   Inventarios > Inventario de Sucursales (INVENTARIOS), o directamente:
-   http://localhost/almacen-farmacia/public/inventarios_sucursales.php
-   El candado anterior de Inventario Ciego, si está instalado y activo, sigue
-   bloqueando el acceso a otros módulos para INVENTARIOS durante ese conteo.
-   No se elimina ni debilita dicho candado.
+FLUJO
+ADMIN crea una jornada general. Importa cada Excel (CATALOGO), confirma código de almacén
+WinCaja y hora real de corte; resuelve pendientes y aprueba una jornada de sucursal.
+Los códigos de las cuatro sucursales son internos al módulo, no almacenes.id ni WinCaja.
+Toscana: confirmar almacén WinCaja 5. No se predeterminan otros códigos.
+Valores esperados del archivo de Toscana: 4752 filas, 145570 piezas, 1640 positivos,
+3046 ceros, 66 vacíos, 10 sin barras y 1 código de barras duplicado.
+Se preserva archivo original, huella, conciliación maestro y correcciones con motivo.
+En Hidalgo/Tuxtla, selecciona explícitamente el origen de bodega disponible en
+producto_existencias, revisa filas y piezas y congela referencia por producto/ubicación.
+Si aparecen varios nombres de origen, no se suman automáticamente: comprobar cuál es válido.
+Asignar usuarios por área (Ctrl/clic para varios). Esta versión conserva acceso general
+ADMIN e INVENTARIOS de almacén_id=1, como V1; para otros trabajadores será necesario
+revisar su rol y el permiso de menú, sin conceder permisos globales innecesarios.
+Cada equipo captura solo su área, cero explícito si no encuentra el producto; existe
+confirmación colectiva de ceros restantes solo tras comprobar ausencia y ausencia de movimientos.
+Farmacia compara suma de Mostrador, Piqueo y Almacén con WinCaja. Bodega compara
+cada ubicación registrada por separado. No se suman dos fuentes como si fueran una sola.
+Neto documentado POR ÁREA: entradas menos salidas desde corte hasta captura, incluyendo
+traslados internos. Se resta del físico para normalizarlo al corte original. Si las áreas
+cuentan en horarios distintos, documentar cada lado de cada traslado, no duplicar ventas.
+No se asume movimiento cero si hubo actividad: registrar evidencia real o detener operaciones.
+Las reverificaciones conservan valores previos en auditoría; reinicio ADMIN requiere motivo.
+Concentrado, reporte por área y por tipo de referencia; reporte consolidado de indicadores
+por sucursal. Cerrar áreas, resolver diferencias, cerrar sucursales y finalmente jornada G&D.
+No permite cerrar con capturas pendientes o diferencias no aclaradas.
 
-PRIMERA IMPORTACIÓN: TOSCANA
-- Seleccionar Plaza Toscana. Confirmar en WinCaja que Almacen=5 corresponde
-  realmente a Toscana. Introducir 5 y la fecha/hora real del corte del reporte.
-  No se asigna automáticamente ese identificador a una sucursal hasta que el
-  administrador aprueba la referencia. Para Tapachula usar el código real.
-- Seleccionar PRECIOS TOSCANA 21.12.2026.xlsx. Solo se lee CATALOGO.
-- Datos de control esperados: 4,752 registros; 1,640 positivos; 3,046 ceros;
-  66 vacíos; 145,570 piezas informadas; 10 sin barras; 1 código de barras
-  duplicado; 0 negativos. Los vacíos siguen siendo nulos, no cero.
-- Verificar el comparativo Excel/BD, huella del archivo y filas almacenadas.
-- Conciliar las coincidencias exactas por artículo y/o código de barras con
-  productos. Se muestran los candidatos, incluso si las descripciones difieren.
-  La comparación no consulta las existencias de Hidalgo. Si no hay coincidencia,
-  vincular un producto maestro activo, confirmar exclusivo o excluir con motivo.
-  Los registros sin candidato y no ambiguos pueden seleccionarse en grupos de
-  hasta 50 por página para confirmarlos como exclusivos con motivo común.
-  Las referencias vacías/negativas deben corregirse con motivo o excluirse.
-  Dos artículos vinculados al mismo maestro impiden aprobar hasta resolverlos.
-- Una vez resuelto todo, el ADMIN confirma e inicia una jornada. Se conserva
-  la referencia original y las correcciones. Alcance: todos (incluye ceros)
-  o positivos. Una jornada activa por sucursal. No se permite reutilizar una
-  misma importación para otra jornada. Si es necesario generar otra referencia,
-  exportar un nuevo archivo real desde WinCaja.
-- ADMINISTRADOR e INVENTARIOS (equipo de Hidalgo, almacén_id=1) pueden capturar,
-  consultar, reverificar y cerrar; solo ADMIN importa, concilia catálogo, abre
-  jornada y reinicia. La captura es total por artículo en la sucursal, con
-  ubicación física libre opcional, no cantidades separadas por rack. Se conserva
-  la primera captura, la última, usuario, motivo e historial de cambios. La
-  versión de cada fila impide sobrescribir una edición concurrente sin aviso.
-- Los movimientos de WinCaja entre corte y cada captura se registran como un
-  neto documentado (entradas +, salidas -). Una reverificación sustituye la
-  captura de comparación y exige volver a documentar el neto al nuevo momento.
-  Los faltantes/sobrantes que persisten requieren reverificación y aclaración.
-  La jornada solo cierra con todos los renglones capturados y sin diferencias
-  pendientes; el responsable confirma que se comprobaron los movimientos.
-- Reporte A4 horizontal, formato institucional, firmas genéricas por cargo
-  (no se asignan nombres del personal de sucursal sin confirmación).
-  Impresión provisional y consulta histórica al cierre. No es un PDF persistido;
-  el reporte se genera a partir de las filas y referencias congeladas al cierre.
-- Historial de acciones visible: últimas 200 entradas por jornada/importación;
-  las anteriores se mantienen en la tabla de auditoría.
-
-PRUEBAS
-& "C:\xampp\php\php.exe" tests/inventarios_sucursales_test.php
-& "C:\xampp\php\php.exe" tests/inventarios_sucursales_test.php "C:\ruta\PRECIOS TOSCANA 21.12.2026.xlsx"
-La segunda prueba está diseñada específicamente para ese archivo. En el entorno
- de desarrollo se comprobaron 11 casos unitarios y los totales de las filas reales
- extraídas a JSON (12 verificaciones), no el lector PHP XLSX completo. Sintaxis
- PHP/JS y ejecución repetida del instalador con copias de los archivos revisadas.
- No se dispone de PDO MySQL, Zip/XML de PHP ni servidor de producción para probar
- la migración, la subida HTTP y el flujo integral. Probar primero en XAMPP.
-
-LÍMITES V1
-No incluye importación automática de ventas/movimientos, una segunda referencia
- versionada, desglose de capturas por rack/nivel/zona, folios de conteo por rack,
- alta de artículos físicamente encontrados que no estén en la referencia,
- ni conexión directa con WinCaja. Se propone incorporarlos tras validar el
- importador con ambos formatos reales de sucursal. No se ha recibido el Excel
- de Tapachula. El atajo Ctrl+B enfoca el buscador de la tabla; el catálogo maestro
- se abre en la conciliación individual. No se han confirmado nombres de firmas.
-
-GIT: no ejecutar git add . ni publicar todavía. Hay cambios locales pendientes
- de Inventario Ciego; header.php/auth.php podrían contener esos cambios. Si se
- publica después, preparar solo el módulo y los cambios específicos del menú
- y permisos, revisando git diff --cached. No se hizo ningún push.
+LÍMITES DE ESTA ENTREGA
+No incluye alta de mercancía no presente en referencia, importación automática de movimientos,
+reutilización automática de folios del Inventario Virtual anterior, localización con modal,
+ni conciliación cruzada automática farmacia/bodega a fecha de corte común. Las referencias
+pueden tener cortes distintos: no se compensan diferencias sin evidencia. Captura de farmacia
+es total por producto/área con ubicación libre; bodega se captura por ubicación registrada.
+No incluye PDF persistido: se imprime HTML a PDF. Los datos de cierre quedan congelados.
+El reporte consolidado es resumen de las cuatro sucursales, no listado combinado por SKU.
+Permisos de captura por asignación; el control general y los reportes son visibles para roles
+permitidos. No es inventario ciego. El historial muestra las últimas 200 acciones por jornada.
+Pruebas: PHP tests/inventarios_sucursales_test.php y tests/inventarios_suc_general_test.php.
+Validación estática y pruebas unitarias; falta probar migración y flujo HTTP con MySQL/XAMPP.
+No ejecutar git add . ni subir aún: mantener los cambios locales de Inventario Ciego separados.
