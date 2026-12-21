@@ -1,0 +1,6 @@
+INVENTARIO CIEGO - UBICACIONES EDITABLES
+Extraer en la raíz almacen-farmacia. No requiere SQL.
+Base: actualización reverificación directa historial (public) y buscador catálogo (JS).
+Los campos ofrecen listas nativas editables (datalist), con sugerencias dependientes del rack/nivel según el mapa de Inventario Físico. Permite escribir coordenadas nuevas de 1 a 999 conforme al controlador existente. No consulta stock ni ubicaciones de productos.
+Conserva la última ubicación guardada de la jornada (funcionalidad existente). Al seleccionar producto enfoca el primer campo de ubicación vacío o la cantidad. Se aplica también a grupos de ubicación de reverificación que estén presentes en la vista. No modifica dicha vista ni el controlador.
+Pruebas: sintaxis PHP y JS. Probar en Chrome/Edge y móvil: la presentación del desplegable depende del navegador. Ctrl+F5 después de instalar. No publicar otros cambios pendientes.

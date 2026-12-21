@@ -1,0 +1,11 @@
+REGULARIZACIÓN V2 — Control de Inventarios
+Base: actualizacion_regularizar_pendientes_inventarios.zip, con la corrección de salidas documentadas instalada.
+Reemplazar únicamente app/controllers/InventariosControlController.php y public/inventarios_control.php.
+No requiere SQL adicional si las migraciones anteriores están instaladas.
+El panel aparece al inicio, antes de Administración de jornadas; también hay enlace en cada rack.
+Analizar pendientes automáticamente consulta la jornada seleccionada. Los indicadores se calculan con datos reales, no son ejemplos.
+Las salidas documentadas y las localizaciones ya conciliadas se muestran como resultados de consulta, no se reescriben las capturas.
+Los ceros elegibles se seleccionan y confirman; se registran en el folio finalizado original, con auditoría.
+Los casos bloqueados se muestran con motivo y enlaces. Los expedientes de localización aún abiertos se gestionan en su módulo; no se cierran automáticamente.
+Antes de producción: respaldo de archivos y BD, prueba local con una copia de los datos, trabajadores fuera de las pantallas de captura durante despliegue. Confirmar físicamente los ceros; no marcar por simple existencia de sistema.
+Pruebas ejecutadas: sintaxis de ambos PHP, 19 casos de movimientos, 10 de avance y seis comprobaciones aisladas de clasificación/permisos con datos simulados. No se probó contra BD de producción ni se validó visualmente en navegador.

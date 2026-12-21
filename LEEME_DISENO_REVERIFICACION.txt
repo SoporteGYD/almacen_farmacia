@@ -1,0 +1,6 @@
+Diseño de reverificación de Inventario Ciego
+Base: actualizacion_reverificacion_directa_historial.zip.
+Reemplazar únicamente app/views/inventarios/revision_ciego.php.
+No requiere SQL. No cambia controlador, permisos, auditoría ni existencias.
+Capturar el total físico y guardar cada renglón antes de pasar al siguiente. No precarga cantidades como captura nueva. Tras guardar, intenta enfocar otra ubicación pendiente del mismo producto; si se detecta error, revisar el aviso de la página. Los datos no guardados de otros renglones no persisten al recargar.
+Pruebas: sintaxis PHP y renderizado con datos simulados (abierto y cerrado). Pendiente prueba en navegador y MySQL real.

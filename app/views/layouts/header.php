@@ -378,6 +378,7 @@ $puedeRecibirTickets =
                 <a href="inventarios_fisico.php">Inventario Físico</a>
                 <a href="inventarios_virtual.php">Inventario Virtual</a>
                 <a href="inventarios_control.php">Control de Inventarios</a>
+                <a href="inventarios_ciego.php">Inventario Ciego</a>
                 <a href="inventarios_pendientes.php">Pendientes de localización y reconteo</a>
             </div></details>
         <?php else: ?>
@@ -447,6 +448,7 @@ $puedeRecibirTickets =
                 <a href="inventarios_fisico.php">Inventario Físico (Área)</a>
                 <a href="inventarios_virtual.php">Inventario Virtual (Área)</a>
                 <a href="inventarios_control.php">Control de Inventarios</a>
+                <a href="inventarios_ciego.php">Inventario Ciego</a>
                 <a href="inventarios_pendientes.php">Pendientes de localización y reconteo</a>
                 <a href="inventarios_control.php#reportes">Reportes de Inventarios</a>
                 <a href="inventarios_historial_admin.php">Historial de acciones ADMIN</a>

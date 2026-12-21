@@ -1,0 +1,17 @@
+ACTUALIZACIÓN: CONCILIACIÓN DE MOVIMIENTOS Y AVANCE FÍSICO
+Base: último paquete cierre automático de ceros; controlador Control de la corrección de localización por rack; pantalla Control del paquete de pendientes; helper movimientos del paquete documentos.
+No requiere SQL nuevo si las migraciones anteriores están instaladas.
+
+1. Respaldar código y base de datos. Comparar diferencias antes de desplegar. Probar en XAMPP, no directamente en producción.
+2. Extraer en raíz del proyecto. PHP -l a los seis PHP de aplicación y node --check al JS. Pruebas: php tests/inventarios_avance_movimientos_test.php; php tests/inventarios_movimientos_test.php; php tests/inventarios_ceros_reporte_test.php (este último ya pertenece al paquete anterior).
+3. Actualizar Git y servidor solo después de comprobar que los trabajadores guardaron su avance. Ctrl+F5.
+4. Control de Inventarios > Actualizar > expandir Rack 1 / Rack 2 > Ver registros pendientes. Se muestran códigos, ubicación, motivo y folio cuando existe.
+
+Reglas:
+- Capturas originales no se alteran por movimientos. Se calcula físico original más entradas menos salidas posteriores a contado_en, por producto y ubicación. Se requiere que el neto explique exactamente el stock actual desde existencia_al_contar. Se conserva cualquier faltante o sobrante original.
+- Traspasos solo si existe movimiento ENTRADA/SALIDA con cantidad, ubicación exacta, folio y saldo comprobable. Ajustes, movimientos ambiguos, cancelados, duplicados, simultáneos o sin referencia verificable requieren revisión.
+- Un timestamp de actualización posterior al documento no genera revisión por sí solo si los movimientos son inequívocos y cuadran exactamente. No se borra una alerta sin movimiento comprobado.
+- Al finalizar, la conciliación válida se guarda sin modificar la cantidad física original. Las jornadas ya cerradas conservan su corte.
+- Control: el alcance inicial y las capturas reales se conservan. Las ubicaciones nuevas sin stock y sin registro previo no inflan el total. Los nuevos registros positivos sí se incluyen. Las dos barras no equivalen a un resultado general definitivo.
+- No se inventan ceros ni se modifican conteos históricos automáticamente. El cierre de ceros sigue requiriendo confirmación física y protecciones previas. Los pendientes reales deben verificarse.
+- No se altera stock real. No se modifica el modal de localización, buscador, permisos ni esquema SQL. No se probó contra la BD real ni con dos dispositivos concurrentes.

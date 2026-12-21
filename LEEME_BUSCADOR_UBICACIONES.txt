@@ -1,0 +1,6 @@
+MEJORA DE INVENTARIO VIRTUAL
+Base: reinicio de reserva admin + reporte localización por rack + observaciones localización.
+1. Respaldar código y BD; comparar cambios locales antes de extraer.
+2. No requiere nueva migración si están instaladas las migraciones anteriores de pendientes y justificaciones.
+3. Probar en XAMPP: búsqueda por código/descripción sin modificar conteo; mostrar ubicación registrada y capturas; consultar sin conteo activo; eliminar fila encontrada por error como ADMINISTRADOR, con motivo y confirmación; comprobar auditoría; comprobar que INVENTARIOS no puede eliminar ni vía POST; comprobar bloqueo con reserva vigente, ubicación oficial, alcance original, expediente, justificación, otro conteo de misma ubicación o fila origen de localización; comprobar actualización de pantalla de otro usuario; comprobar reporte. La eliminación solo se permite en jornada abierta y no deja vacío un conteo finalizado. No cambia producto_existencias. Conservar PDFs emitidos antes de cambios.
+4. Validar PHP y JS, subir exclusivamente los cuatro archivos de aplicación y este README. Probar contra BD de prueba antes de producción. Los tests aislados del reporte no sustituyen las pruebas de concurrencia ni de BD.

@@ -1,0 +1,8 @@
+REINICIO INDIVIDUAL EN CONTEOS FINALIZADOS
+Base: correccion_ubicaciones_incorporadas_automaticamente.zip.
+Archivos: app/controllers/InventariosBitacoraController.php y public/inventarios_virtual.php.
+Sin SQL adicional. Respaldar BD y código; probar primero en XAMPP.
+Administrador: Bitácora > Consultar conteo finalizado > Reiniciar conteo de este producto > motivo y confirmación.
+El mismo folio vuelve a EN_PROCESO; solo el detalle elegido queda sin captura. Conserva las demás capturas y registra la reapertura y captura previa en auditoría. Actualiza la referencia de ese renglón con la existencia actual. Después de contar, actualizar existencias y finalizar nuevamente. No altera el stock real.
+Restricciones: jornada abierta no integrada, ronda vigente, sin otra captura vigente de esa ubicación ni expediente o justificación vinculados. Los usuarios INVENTARIOS pueden volver a contar pero no reiniciar. Si el renglón fue agregado incorrectamente, usar Eliminar ubicación errónea cuando cumpla sus propias validaciones. Reiniciar no elimina ubicaciones ni registros históricos de localización.
+Pruebas pendientes: BD real, dos sesiones simultáneas, impresión después de reapertura. Verificar que otras filas no cambien, que el folio sea el mismo, que el rol INVENTARIOS no tenga acceso a la acción y que la captura reiniciada no se pueda guardar desde una reserva antigua. Al volver a finalizar, pueden requerirse reverificaciones de otras filas por movimientos posteriores.

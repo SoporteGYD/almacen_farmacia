@@ -1,0 +1,9 @@
+'use strict';
+(() => {
+ const all=document.getElementById('sucSelectAll');if(all)all.addEventListener('change',()=>document.querySelectorAll('.suc-select').forEach(x=>x.checked=all.checked));
+ const dialog=document.getElementById('sucMasterDialog'),term=document.getElementById('sucMasterTerm'),results=document.getElementById('sucMasterResults');let target=null;
+ document.querySelectorAll('.suc-master').forEach(b=>b.addEventListener('click',()=>{target=b.closest('form');term.value='';results.replaceChildren();dialog.showModal();term.focus();}));
+ document.getElementById('sucMasterClose')?.addEventListener('click',()=>dialog.close());
+ document.getElementById('sucMasterSearch')?.addEventListener('submit',async e=>{e.preventDefault();results.textContent='Consultando...';try{const u=new URL('inventarios_sucursales.php',location.href);u.searchParams.set('maestro',term.value);const res=await fetch(u,{credentials:'same-origin',cache:'no-store'});if(!res.ok)throw Error();const rows=await res.json();results.replaceChildren();if(!rows.length){results.textContent='No se encontraron coincidencias.';return;}for(const p of rows){const item=document.createElement('div');item.className='suc-master-choice';const label=document.createElement('span');label.textContent=`#${p.id} · ${p.codigo} · ${p.descripcion} (${p.codigo_barras??''})`;const b=document.createElement('button');b.type='button';b.className='suc-btn';b.textContent='Seleccionar';b.addEventListener('click',()=>{if(target){target.elements.producto_id.value=p.id;target.elements.identidad.value='vincular';}dialog.close();});item.append(label,b);results.append(item);}}catch(e){results.textContent='No se pudo consultar el catálogo.';}});
+ document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key.toLowerCase()==='b'&&document.getElementById('sucQuery')){e.preventDefault();document.getElementById('sucQuery').focus();document.getElementById('sucQuery').select();}});
+})();

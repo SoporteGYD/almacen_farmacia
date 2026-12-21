@@ -1,0 +1,7 @@
+Inventario Ciego Aleatorio: ubicación concatenada en tiempo real.
+Base: actualizacion_combobox_ubicaciones_ciego.zip.
+Extraer public/ en la raíz de almacen-farmacia. No requiere SQL.
+Rack, nivel y zona conservan sus valores numéricos para el servidor; los prefijos visuales R, N, Z y la vista previa se actualizan al escribir, seleccionar o editar.
+Ejemplo: 1 + 2 + 11 = R1N2Z11; 1 + 2 + 5 = R1N2Z05.
+Conserva las sugerencias independientes del producto, el último lugar y el catálogo.
+Pruebas: sintaxis PHP y JavaScript. Pendiente probar en navegador y BD real.

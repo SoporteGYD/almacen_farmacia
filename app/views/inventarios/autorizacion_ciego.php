@@ -1,0 +1,8 @@
+<section class="ciego-panel"><h2>🔒 Autorización de reverificaciones</h2>
+<?php if(!isset($permiso)):?><p>No se pudo consultar el candado. No se permiten reverificaciones.</p>
+<?php elseif(!empty($permiso['historica'])):?><p class="ciego-info">Revisión histórica finalizada. Solo consulta; no requiere una autorización retroactiva.</p>
+<?php elseif(!empty($permiso['autorizado_en'])):?><p class="ciego-info">Reverificación autorizada por <?=ciegoh($permiso['autorizado_por'])?> · <?=ciegoh($permiso['autorizado_en'])?>. Impresión confirmada por <?=ciegoh($permiso['solicitado_por'])?> · <?=ciegoh($permiso['impresion_confirmada_en'])?>.</p>
+<?php elseif(!empty($permiso['ciclo_cerrado'])):?><p>Jornada histórica cerrada. Solo consulta e impresión; no se puede abrir una revisión nueva.</p>
+<?php elseif(!empty($permiso['solicitado_en'])):?><p class="ciego-info">Solicitud pendiente de autorización. Solicitó <?=ciegoh($permiso['solicitado_por'])?> · <?=ciegoh($permiso['solicitado_en'])?>. Impresión inicial confirmada: <?=ciegoh($permiso['impresion_confirmada_en'])?>.</p>
+<?php if(($u['rol']??'')==='ADMINISTRADOR'):?><form method="post"><?php ciegofields($csrf,$id,'autorizar_revision');?><button class="ciego-btn">Autorizar todas las reverificaciones del conteo</button></form><?php else:?><p>Espera la autorización del administrador. No puedes capturar reverificaciones todavía.</p><?php endif;?>
+<?php else:?><p>Primero imprime o guarda en PDF el conteo ciego original. Confirma la impresión desde el reporte y envía una sola solicitud para habilitar las reverificaciones.</p><a class="ciego-btn" href="?id=<?=$id?>&amp;reporte=inicial">Imprimir conteo original y solicitar autorización</a><?php endif;?></section>

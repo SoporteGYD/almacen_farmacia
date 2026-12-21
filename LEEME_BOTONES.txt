@@ -1,0 +1,1 @@
+Extraer en la raíz del sistema sobre la actualización de jornadas y conteos. No requiere SQL. El botón Reporte por conteo abre los reportes individuales cerrados de la jornada seleccionada. Los botones se alinean con separación y se adaptan al ancho disponible.

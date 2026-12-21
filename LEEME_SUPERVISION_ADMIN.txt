@@ -1,0 +1,9 @@
+Corrección de supervisión ADMIN (sobre actualización candado y auditoría).
+Respaldar archivos y extraer en raíz del proyecto. No requiere SQL.
+ADMIN puede consultar control general y reportes históricos mientras hay conteo abierto.
+En Continuar conteo se muestran referencias al contar, stock actual, diferencia al contar y ubicaciones actuales de los productos capturados.
+El concentrado general conserva solo conteos cerrados. El conteo activo se supervisa por separado.
+INVENTARIOS sigue sin recibir referencias ni resultados mientras cuenta.
+No se habilitan escrituras de reverificación durante un conteo activo ni se omite la autorización previa.
+Pruebas: php tests/inventarios_ciego_autorizacion_test.php (PDO simulado).
+Comprobar ambos roles en XAMPP antes de publicar.

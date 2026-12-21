@@ -1,0 +1,20 @@
+BITÁCORA DE CONTROL DE INVENTARIOS
+Base: actualizacion_validacion_directa_pendientes.zip.
+
+Instalar solamente los tres archivos incluidos conservando sus rutas.
+1. Respaldar archivos y verificar git status.
+2. Extraer en C:\xampp\htdocs\almacen-farmacia.
+3. Validar sintaxis PHP y revisar git diff. Probar en XAMPP con ambos roles.
+4. Subir a GitHub y actualizar Ubuntu con git pull --ff-only origin main.
+5. Abrir Control de Inventarios > Bitácora de jornadas. Si no hay jornada activa,
+   la bitácora se muestra por defecto. Agrupación por año y mes de inicio.
+6. Consultar resultados o imprimir reporte general de una jornada cerrada.
+
+No necesita SQL adicional. No reescribe resumen_json ni modifica stock.
+El cierre ya guardado es la fuente histórica. Si no hay resumen disponible,
+se informa y no se reconstruye con datos actuales. Los folios reunidos enlazan
+al destino y los cancelados se distinguen. Se mantiene el permiso existente:
+ADMINISTRADOR o INVENTARIOS de Ciudad Hidalgo. La impresión reutiliza el reporte
+existente con el encabezado DISTRIBUCION G&D y las firmas actuales.
+Pruebas realizadas: php -l de los tres archivos y 10 comprobaciones de renderizado
+con datos simulados. No se probó en MySQL de producción ni navegador autenticado.

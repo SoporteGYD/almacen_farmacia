@@ -1,0 +1,20 @@
+REGULARIZACIÓN V3 — CONTROL DE INVENTARIOS
+Base: paquete V2. Reemplaza únicamente los dos archivos PHP incluidos.
+No requiere migraciones adicionales respecto de V2.
+
+1. Respaldar código y base de datos. Probar en XAMPP antes de producción.
+2. Entrar como ADMINISTRADOR, jornada abierta, Control de Inventarios.
+3. Analizar pendientes automáticamente. Filtrar rack y nivel en ceros elegibles.
+4. Seleccionar únicamente ubicaciones cuya ausencia física ACTUAL se haya confirmado.
+5. Confirmar revisión y guardar. Se conserva el folio finalizado; la nueva captura
+   se registra con fecha actual y responsable, sin alterar el stock de bodega.
+6. Revisar avance físico y conciliación por separado. Resolver las incidencias
+   reales mediante los enlaces a inventario virtual o pendientes.
+
+V3 ya no descarta un cero solo por movimientos de otra ubicación, ni exige que
+el stock inicial de la jornada haya sido cero. Conserva el valor inicial.
+Protege reservas, capturas existentes, duplicados, niveles no finalizados,
+intervenciones y expedientes vinculados al renglón. No crea nuevos folios.
+No fuerza el 100% ni cierra expedientes automáticamente.
+Validación realizada: php -l de ambos archivos. Sin acceso a BD de producción;
+pruebas integradas de guardado y navegador pendientes.

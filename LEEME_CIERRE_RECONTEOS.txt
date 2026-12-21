@@ -1,0 +1,10 @@
+CIERRE AUTOMÁTICO DE RECONTEOS CUADRADOS — G&D
+Base: Regularización V3, conciliación de salidas documentadas, cierre de ceros y reportes por rack.
+
+1. Respaldar el código actual y la base de datos. Instalar primero en XAMPP con una copia de la base. Extraer desde la raíz del proyecto; no sustituir archivos de cambios posteriores sin comparar.
+2. Validar sintaxis PHP de los ocho archivos de aplicación; ejecutar php tests/inventarios_reconteos_test.php.
+3. Probar como administrador: Área de Inventarios > Pendientes de localización y reconteo. Ver el panel Resolver reconteos cuadrados y usar el botón para cerrar casos elegibles previamente guardados. También está enlazado desde Control de Inventarios.
+4. Probar Guardar reconteo en un expediente con diferencia cero y en uno con diferencia distinta de cero. Verificar bitácora, reporte guardado, reporte del rack y barras. Revisar permisos del rol INVENTARIOS. Probar una salida posterior documentada y otra ambigua.
+5. Los cierres locales usan el estado existente ACLARADO y un sello de captura en resolucion_json. El historial original se conserva. No se cambian las existencias de bodega ni se crean folios. No necesita SQL adicional si las migraciones anteriores ya están instaladas.
+6. La acción masiva es exclusiva del administrador. No se cierran reservas activas, capturas sin referencia, duplicados, movimientos ambiguos ni expedientes con vínculos de localización que requieren revisión. Un cierre local no certifica otras ubicaciones. La jornada debe estar abierta.
+7. Las pruebas locales son de lógica y sintaxis; no se ejecutó la aplicación contra MySQL ni se comprobó la interfaz con la base de producción. El 100% depende de resolver los pendientes reales.

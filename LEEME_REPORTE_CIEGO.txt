@@ -1,0 +1,3 @@
+Extraer en la raíz del proyecto después de la actualización de inventario ciego selectivo.
+No requiere SQL. El botón Imprimir reporte guardado abre una vista A4 horizontal independiente.
+Usa resultados históricos; no modifica capturas ni stock. Probar desde ambos roles antes de desplegar.

@@ -1,0 +1,5 @@
+INVENTARIO CIEGO - CIERRE SELECTIVO
+Aplicar sobre la actualización del buscador y catálogo Ctrl+B.
+Copiar los archivos conservando rutas. No necesita SQL adicional.
+El cierre compara únicamente las capturas de cada producto y ubicación, incluyendo ceros explícitos. Las otras ubicaciones son referencia, no faltantes. Los movimientos documentados mantienen la conciliación anterior. El cierre vacío se rechaza en servidor. Los históricos anteriores se presentan como vista selectiva del JSON guardado, sin editar su cierre. Cuando una ubicación histórica sin saldo no tiene evidencia suficiente, requiere revisión.
+Validar PHP y ejecutar php tests/inventarios_ciego_test.php. Probar con una jornada nueva en entorno local, incluyendo una ubicación incorrecta. No probado contra MySQL de producción. Respaldar antes de desplegar.
