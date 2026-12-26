@@ -1,0 +1,6 @@
+/* GYD MAYUSCULAS VISUALES: conserva valores originales y credenciales. */
+body { text-transform: uppercase; }
+body :is(h1,h2,h3,h4,h5,h6,p,span,div,a,nav,header,footer,main,section,article,li,dt,dd,table,th,td,caption,label,legend,small,strong,b,summary,button,select,option) { text-transform: uppercase !important; }
+body input[type=button],body input[type=submit],body input[type=reset],body input::placeholder,body textarea::placeholder { text-transform: uppercase !important; }
+body :is(input:not([type]),input[type=text],input[type=search],input[type=email],input[type=password],input[type=url],input[type=tel],textarea,code,pre,kbd,samp,[contenteditable=true],.gyd-case-original) { text-transform: none !important; }
+body :is(code,pre,kbd,samp,[contenteditable=true],.gyd-case-original) * { text-transform: none !important; }

@@ -13,4 +13,15 @@ $r['ALMACEN']=c(70,10);ck(sucResultado($r,$a,100)['dif']===0,'Entrada documentad
 $r=['MOSTRADOR'=>c(25,10),'PIQUEO'=>c(25),'ALMACEN'=>c(50,-10)];ck(sucResultado($r,$a,100)['dif']===0,'Traslado interno normalizado por área');
 $r['BODEGA']=c(500);ck(sucResultado($r,$a,100)['fisico']===100,'Bodega no se suma a farmacia');
 ck(sucResultado($r,['BODEGA'],500)['dif']===0,'Bodega se compara por separado');
+$z=['identidad'=>'REVISAR','existencia_original'=>'0','referencia'=>0,'producto_id'=>null,'candidatos'=>'[]','incidencia'=>'Sin coincidencia por código'];
+ck(sucCeroElegible($z),'Cero explícito sin coincidencia elegible');
+foreach(['existencia_original'=>null,'referencia'=>null,'candidatos'=>'[{"id":1}]','incidencia'=>'Sin coincidencia por código; Código de barras compartido','identidad'=>'EXCLUIDO','producto_id'=>1] as $k=>$v)ck(!sucCeroElegible(array_replace($z,[$k=>$v])),"Validación masiva rechaza $k incompatible");
+ck(sucResultadoFarmacia([],$a,0)['estado']==='CERO NO OBLIGATORIO','Cero no contado no es faltante ni cuadrado');
+ck(sucResultadoFarmacia(['MOSTRADOR'=>c(0)],$a,0)['obligatorio']===false,'Cero físico opcional');
+ck(sucResultadoFarmacia(['MOSTRADOR'=>c(5)],$a,0)['estado']==='PENDIENTE','Hallazgo exige completar otras áreas');
+ck(sucResultadoFarmacia(['MOSTRADOR'=>c(5),'PIQUEO'=>c(0),'ALMACEN'=>c(0)],$a,0)['dif']===5,'Hallazgo de cinco piezas');
+ck(sucResultadoFarmacia(['MOSTRADOR'=>c(5,5),'PIQUEO'=>c(0),'ALMACEN'=>c(0)],$a,0)['dif']===0,'Hallazgo explicado por entrada');
+ck(sucResultadoFarmacia(['MOSTRADOR'=>c(0,-1)],$a,0)['obligatorio']===true,'Movimiento activa conciliación');
+ck(sucObligatorio(0,[],'BODEGA'),'Bodega conserva regla original');
+ck(sucResultadoFarmacia([],$a,1)['obligatorio']===true,'Positivo continúa obligatorio');
 echo "$n pruebas correctas\n";

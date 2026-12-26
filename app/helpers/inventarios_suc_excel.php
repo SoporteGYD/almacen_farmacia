@@ -2,6 +2,7 @@
 /** Lectura estricta de la hoja CATALOGO; los datos originales se guardan sin reescribir el archivo. */
 final class InventariosSucExcel {
  public const CAMPOS=['Almacen','DescripcionCategoria','Articulo','CodigoBarras','Nombre','ExistenciaActualRegular','TipoTienda'];
+ public const OFICIAL=['DescripcionSubfamilia','DescripcionCategoria','CodigoBarras','Nombre','Actual','Descontinuado','Baja'];
  public static function json($x):string{return json_encode($x,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRESERVE_ZERO_FRACTION);}
  public static function cantidad($v):?int{
   if($v===null||$v==='')return null;
@@ -9,6 +10,7 @@ final class InventariosSucExcel {
   return (int)$v;
  }
  public static function normalizar(array $r,int $fila):array{
+  if(($r['formato']??null)==='OFICIAL_V15_1')return self::normalizarOficial($r,$fila);
   if(count($r)!==7)throw new DomainException("Fila $fila: estructura incorrecta.");
   foreach($r as $v)if(!is_scalar($v)&&$v!==null)throw new DomainException("Fila $fila: valor inválido.");
   $code=trim((string)$r[2]);$bar=trim((string)$r[3]);$desc=trim((string)$r[4]);$cat=trim((string)$r[1]);$alm=trim((string)$r[0]);
@@ -16,23 +18,57 @@ final class InventariosSucExcel {
   try{$q=self::cantidad($r[5]);}catch(DomainException $e){throw new DomainException("Fila $fila: ".$e->getMessage());}
   return ['fila'=>$fila,'articulo'=>$code,'barras'=>$bar,'descripcion'=>$desc,'categoria'=>$cat,'almacen'=>$alm,'existencia_original'=>$q,'raw'=>self::json($r)];
  }
+ public static function normalizarOficial(array $raw,int $fila):array{
+  $r=$raw['valores']??null;$alm=trim((string)($raw['almacen']??''));
+  if(!is_array($r)||count($r)!==7||array_keys($r)!==range(0,6)||$alm===''||strlen($alm)>30)throw new DomainException("Fila $fila: formato oficial o almacén confirmado inválido.");
+  foreach($r as $v)if(!is_scalar($v)&&$v!==null)throw new DomainException("Fila $fila: valor inválido.");
+  $bar=trim((string)$r[2]);$desc=trim((string)$r[3]);$cat=trim((string)$r[1]);
+  if($desc===''||strlen($desc)>255||strlen($bar)>150||strlen($cat)>255||str_starts_with($bar,'SIN-BARRAS-FILA-'))throw new DomainException("Fila $fila: nombre o código inválido.");
+  $flags=[];foreach([5,6] as $idx){$f=strtoupper(str_replace(['Í','í'],'I',trim((string)$r[$idx])));if(!in_array($f,['SI','NO'],true))throw new DomainException("Fila $fila: Baja y Descontinuado deben ser SI o NO.");$flags[]=$f;}
+  try{$q=self::cantidad($r[4]);}catch(DomainException $e){throw new DomainException("Fila $fila: ".$e->getMessage());}
+  $exclude=in_array('SI',$flags,true);
+  if($exclude&&$q!==null&&$q!==0)throw new DomainException("Fila $fila ($bar): marcada de baja/descontinuada con existencia $q. Corrige el Excel; no se descartan piezas informadas.");
+  return ['fila'=>$fila,'articulo'=>$bar!==''?$bar:'SIN-BARRAS-FILA-'.$fila,'barras'=>$bar,'descripcion'=>$desc,'categoria'=>$cat,'almacen'=>$alm,'existencia_original'=>$q,'raw'=>self::json($raw),'oficial'=>true,'excluir_oficial'=>$exclude,'descontinuado'=>$flags[0],'baja'=>$flags[1]];
+ }
+ /** Clasifica únicamente las filas operativas; las bajas no participan en coincidencias. */
+ public static function clasificarOficial(array $rows,array $map,array $dup):array{
+  $out=[];$links=[];
+  foreach($rows as $r){$f=$r['fila'];
+   if($r['excluir_oficial']){$out[$f]=['identidad'=>'EXCLUIDO','producto_id'=>null,'candidatos'=>[],'incidencia'=>'BAJA/DESCONTINUADO OFICIAL: Baja='.$r['baja'].'; Descontinuado='.$r['descontinuado'],'motivo'=>$r['descontinuado']==='NO'&&$r['baja']==='SI'?'Baja exclusiva de la sucursal importada; no modifica catálogo maestro ni otras sucursales.':'Descarte por estado oficial en esta importación; original conservado para auditoría.'];continue;}
+   if($r['barras']===''){$out[$f]=['identidad'=>'REVISAR','producto_id'=>null,'candidatos'=>[],'incidencia'=>'Sin código de barras ni artículo de origen; identificar por descripción','motivo'=>null];continue;}
+   $c=self::conciliar($r,$map,$dup);$c['motivo']=null;$out[$f]=$c;
+   if($c['producto_id']!==null)$links[(int)$c['producto_id']]=($links[(int)$c['producto_id']]??0)+1;
+  }
+  foreach($rows as $r){$f=$r['fila'];$c=&$out[$f];$q=$r['existencia_original'];
+   if($c['identidad']==='EXCLUIDO'||$q===null||$q<0||$r['barras']===''){unset($c);continue;}
+   if($c['identidad']==='COINCIDE'&&($links[(int)$c['producto_id']]??0)===1){$c['identidad']='VINCULADO';$c['motivo']='Validación automática oficial: código único y maestro activo.';}
+   elseif($c['identidad']==='REVISAR'&&$c['candidatos']===[]&&$c['incidencia']==='Sin coincidencia por código'){$c['identidad']='EXCLUSIVO';$c['motivo']='Validación automática oficial: código único del catálogo de sucursal sin coincidencia maestra.';}
+   unset($c);
+  }return $out;
+ }
  public static function resumen(array $rows):array{
   $s=['filas'=>count($rows),'positivos'=>0,'ceros'=>0,'vacios'=>0,'negativos'=>0,'piezas'=>0,'sin_barras'=>0,'barras_duplicadas'=>0];$bc=[];$ctx=hash_init('sha256');
   foreach($rows as $r){$v=$r['existencia_original'];if($v===null)$s['vacios']++;else{$s['piezas']+=$v;$s[$v>0?'positivos':($v<0?'negativos':'ceros')]++;}if($r['barras']==='')$s['sin_barras']++;else $bc[$r['barras']]=($bc[$r['barras']]??0)+1;hash_update($ctx,$r['fila'].':'.$r['raw']."\n");}
-  $s['barras_duplicadas']=count(array_filter($bc,fn($n)=>$n>1));$s['huella']=hash_final($ctx);return $s;
+  $s['barras_duplicadas']=count(array_filter($bc,fn($n)=>$n>1));$s['huella']=hash_final($ctx);
+  if($rows&&($rows[0]['oficial']??false)){$s['formato']='OFICIAL_V15_1';$s['excluidos_oficial']=0;$s['excluidos_cero']=0;$s['excluidos_vacios']=0;$s['activos_oficial']=0;$s['activos_sin_barras']=0;$s['activos_vacios']=0;$activeBars=[];foreach($rows as $r){if($r['excluir_oficial']){$s['excluidos_oficial']++;$s[$r['existencia_original']===null?'excluidos_vacios':'excluidos_cero']++;}else{$s['activos_oficial']++;if($r['barras']==='')$s['activos_sin_barras']++;else $activeBars[$r['barras']]=($activeBars[$r['barras']]??0)+1;if($r['existencia_original']===null)$s['activos_vacios']++;}}$s['activos_barras_duplicadas']=count(array_filter($activeBars,fn($n)=>$n>1));}return $s;
  }
- public static function leer(string $path):array{
+ public static function leer(string $path,string $codigoConfirmado=''):array{
   require_once __DIR__.'/../../vendor/autoload.php';
-  $reader=new \PhpOffice\PhpSpreadsheet\Reader\Xlsx();$reader->setReadDataOnly(false);$reader->setLoadSheetsOnly(['CATALOGO']);
-  $book=$reader->load($path);
-  try{$sheet=$book->getSheetByName('CATALOGO');if(!$sheet)throw new DomainException('No se encontró la hoja CATALOGO.');
+  $reader=new \PhpOffice\PhpSpreadsheet\Reader\Xlsx();$reader->setReadDataOnly(false);$reader->setReadEmptyCells(false);
+  $names=$reader->listWorksheetNames($path);$name=in_array('CATALOGO',$names,true)?'CATALOGO':(count($names)===1?$names[0]:null);
+  if($name===null)throw new DomainException('Selecciona un Excel con una sola hoja oficial o la hoja CATALOGO del formato anterior.');
+  $reader->setLoadSheetsOnly([$name]);$book=$reader->load($path);
+  try{$sheet=$book->getSheetByName($name);if(!$sheet)throw new DomainException('Hoja de inventario no encontrada.');
    $last=$sheet->getHighestDataRow();if($last>60001)throw new DomainException('Archivo demasiado grande (máximo 60,000 artículos).');
-   $header=[];foreach(range('A','G') as $c)$header[]=trim((string)$sheet->getCell($c.'1')->getValue());if($header!==self::CAMPOS)throw new DomainException('Encabezados de CATALOGO distintos del formato WinCaja esperado.');
-   $rows=[];$seen=[];$alm=null;for($i=2;$i<=$last;$i++){$r=[];foreach(range('A','G') as $c){$cell=$sheet->getCell($c.$i);if($cell->getDataType()==='f')throw new DomainException("Fila $i: no se aceptan fórmulas; exporta valores desde WinCaja.");$v=$cell->getValue();if(in_array($c,['C','D'],true)&&$v!==null){if(is_numeric($v)&&!is_string($v)){if(abs((float)$v)>=1e15)throw new DomainException("Fila $i: código numérico de precisión insegura; exporta como texto.");$v=$cell->getFormattedValue();} $v=(string)$v;}$r[]=$v;}
+   $header=[];foreach(range('A','G') as $c)$header[]=trim((string)$sheet->getCell($c.'1')->getValue());$official=$header===self::OFICIAL;
+   if(!$official&&($name!=='CATALOGO'||$header!==self::CAMPOS))throw new DomainException('Encabezados no reconocidos: usa CATALOGO anterior o el Excel oficial de existencias (CodigoBarras, Nombre, Actual, Descontinuado, Baja).');
+   if($official&&(trim($codigoConfirmado)===''||strlen(trim($codigoConfirmado))>30))throw new DomainException('El Excel oficial no contiene almacén: confirma el código WinCaja de la sucursal.');
+   $rows=[];$seen=[];$alm=null;for($i=2;$i<=$last;$i++){$r=[];foreach(range('A','G') as $c){$cell=$sheet->getCell($c.$i);if(in_array($cell->getDataType(),['f','e'],true))throw new DomainException("Fila $i: no se aceptan fórmulas ni errores de celda; exporta valores desde WinCaja.");$v=$cell->getValue();if(in_array($c,$official?['C']:['C','D'],true)&&$v!==null){if(is_numeric($v)&&!is_string($v)){if(abs((float)$v)>=1e15||floor((float)$v)!==(float)$v)throw new DomainException("Fila $i: código numérico de precisión insegura; exporta como texto.");$v=$cell->getFormattedValue();} $v=(string)$v;}$r[]=$v;}
     if(count(array_filter($r,fn($v)=>$v!==null&&$v!==''))===0)continue;
-    $row=self::normalizar($r,$i);if(isset($seen[$row['articulo']]))throw new DomainException("Artículo repetido {$row['articulo']} en filas {$seen[$row['articulo']]} y $i. Corrige el archivo de origen.");$seen[$row['articulo']]=$i;
+    $row=self::normalizar($official?['formato'=>'OFICIAL_V15_1','almacen'=>trim($codigoConfirmado),'valores'=>$r]:$r,$i);
+    if(!$official){if(isset($seen[$row['articulo']]))throw new DomainException("Artículo repetido {$row['articulo']} en filas {$seen[$row['articulo']]} y $i. Corrige el archivo de origen.");$seen[$row['articulo']]=$i;}
     $alm??=$row['almacen'];if($alm!==$row['almacen'])throw new DomainException('El archivo mezcla varios almacenes.');$rows[]=$row;
-   }if(!$rows)throw new DomainException('CATALOGO no contiene registros.');return ['almacen'=>$alm,'rows'=>$rows,'resumen'=>self::resumen($rows)];
+   }if(!$rows)throw new DomainException('La hoja no contiene registros.');return ['almacen'=>$alm,'rows'=>$rows,'resumen'=>self::resumen($rows),'oficial'=>$official];
   }finally{$book->disconnectWorksheets();}
  }
  public static function mapa(array $catalogo):array{$m=[];foreach($catalogo as $p)foreach(['codigo','codigo_barras'] as $k){$c=trim((string)($p[$k]??''));if($c!=='')$m[$c][(int)$p['id']]=$p;}return $m;}
@@ -44,5 +80,21 @@ final class InventariosSucExcel {
   if($r['existencia_original']===null)$issues[]='Existencia vacía';elseif($r['existencia_original']<0)$issues[]='Existencia negativa';
   $ok=count($ids)===1&&!$duplicate&&(int)($matches[$ids[0]]['estado']??1)===1;
   return ['identidad'=>$ok?'COINCIDE':'REVISAR','producto_id'=>$ok?$ids[0]:null,'candidatos'=>array_values($matches),'incidencia'=>implode('; ',$issues)];
+ }
+ public static function vacioValidable(array $r,array $map,array $dup,array $links):?string{
+  if($r['existencia_original']!==null||$r['referencia']!==null||!in_array($r['identidad'],['REVISAR','COINCIDE','EXCLUSIVO','VINCULADO'],true))return null;
+  $c=self::conciliar($r,$map,$dup);
+  if(in_array($r['identidad'],['COINCIDE','VINCULADO'],true)&&$r['producto_id']!==null&&$c['identidad']==='COINCIDE'&&(int)$c['producto_id']===(int)$r['producto_id']&&($links[(int)$r['producto_id']]??0)===1)return 'VINCULADO';
+  if(in_array($r['identidad'],['REVISAR','EXCLUSIVO'],true)&&$r['producto_id']===null&&$c['candidatos']===[]&&in_array($c['incidencia'],['Sin coincidencia por código; Existencia vacía','Sin coincidencia por código; Sin código de barras (usar artículo); Existencia vacía'],true)&&in_array($r['incidencia'],['Sin coincidencia por código; Existencia vacía','Sin coincidencia por código; Sin código de barras (usar artículo); Existencia vacía'],true))return 'EXCLUSIVO';
+  return null;
+ }
+ public static function exclusivoValidable(array $r,array $map,array $dup):bool{
+  if($r['identidad']!=='REVISAR'||$r['producto_id']!==null||$r['referencia']===null||(int)$r['referencia']<=0||$r['existencia_original']===null||(int)$r['existencia_original']<=0||json_decode($r['candidatos'],true)!==[])return false;
+  if(!in_array($r['incidencia'],['Sin coincidencia por código','Sin coincidencia por código; Sin código de barras (usar artículo)'],true))return false;
+  $c=self::conciliar($r,$map,$dup);return $c['identidad']==='REVISAR'&&$c['candidatos']===[]&&in_array($c['incidencia'],['Sin coincidencia por código','Sin coincidencia por código; Sin código de barras (usar artículo)'],true);
+ }
+ public static function coincidenciaValidable(array $r,array $map,array $dup,array $links):bool{
+  if($r['identidad']!=='COINCIDE'||$r['referencia']===null||(int)$r['referencia']<0||$r['producto_id']===null||($links[(int)$r['producto_id']]??0)!==1)return false;
+  $c=self::conciliar($r,$map,$dup);return $c['identidad']==='COINCIDE'&&(int)$c['producto_id']===(int)$r['producto_id'];
  }
 }

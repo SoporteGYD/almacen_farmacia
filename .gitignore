@@ -1,0 +1,4 @@
+/app/config/database.local.php
+/app/config/simulador_estado.php
+*.bak
+*.bak.*

@@ -1,0 +1,46 @@
+.suc-dif {display:inline-block;min-width:62px;padding:5px 9px;border:1px solid currentColor;border-radius:5px;font-size:16px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.suc-res {display:inline-block;font-weight:800;font-size:12px;line-height:1.4}
+.suc-res-detalle{display:block;font-size:10px;font-weight:600;margin-top:3px;color:#475569}
+.suc-dif-sobrante,.suc-res-sobrante{color:#1d4ed8!important}.suc-dif-sobrante{background:#dbeafe}
+.suc-dif-faltante,.suc-res-faltante{color:#b91c1c!important}.suc-dif-faltante{background:#fee2e2}
+.suc-dif-cuadrado,.suc-res-cuadrado{color:#15803d!important}.suc-dif-cuadrado{background:#dcfce7}
+.suc-dif-pendiente,.suc-res-pendiente{color:#92400e!important}.suc-dif-pendiente{background:#fef3c7}
+.suc-dif-cero,.suc-res-cero{color:#475569!important}.suc-dif-cero{background:#f1f5f9}
+.suc-monitor .suc-stats .suc-kpi-faltante{background:#fee2e2;border:1px solid #fecaca}.suc-monitor .suc-stats .suc-kpi-faltante strong{color:#b91c1c}
+.suc-monitor .suc-stats .suc-kpi-sobrante{background:#dbeafe;border:1px solid #bfdbfe}.suc-monitor .suc-stats .suc-kpi-sobrante strong{color:#1d4ed8}
+@media print{.suc-dif{font-size:11px;padding:2px 4px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.suc-res{font-size:10px}}
+
+/* CONCENTRADO ADMINISTRATIVO: ancho estable, sin cortar palabras. */
+@media screen {
+ .suc-main.suc-admin-wide {width:100%;max-width:1850px;padding-inline:16px;}
+ .suc-admin-wide .suc-panel {min-width:0;max-width:100%;}
+ #sucFarmAdmin .suc-admin-table-scroll {max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;}
+ #sucFarmAdmin table.suc-admin-table {width:100%;min-width:1480px;table-layout:fixed;font-size:13px;line-height:1.4;}
+ #sucFarmAdmin .suc-c-producto {width:20%;}
+ #sucFarmAdmin .suc-c-ref {width:8%;}
+ #sucFarmAdmin .suc-c-area {width:10%;}
+ #sucFarmAdmin .suc-c-fisico {width:6%;}
+ #sucFarmAdmin .suc-c-neto {width:5%;}
+ #sucFarmAdmin .suc-c-dif {width:9%;}
+ #sucFarmAdmin .suc-c-resultado {width:10%;}
+ #sucFarmAdmin .suc-c-accion {width:12%;}
+ #sucFarmAdmin .suc-admin-table :is(th,td) {padding:9px 8px;min-width:0;word-break:normal;overflow-wrap:normal;white-space:normal;vertical-align:top;}
+ #sucFarmAdmin .suc-admin-table th {font-size:12px;line-height:1.35;}
+ #sucFarmAdmin .suc-admin-table td:first-child {overflow-wrap:anywhere;}
+ #sucFarmAdmin .suc-admin-table td:first-child b {display:inline-block;white-space:nowrap;font-size:13px;color:#174675;}
+ #sucFarmAdmin .suc-admin-table td small {font-size:11px;line-height:1.45;overflow-wrap:anywhere;}
+ #sucFarmAdmin .suc-admin-table :is(th,td):nth-child(n+2):nth-child(-n+9) {text-align:center;}
+ #sucFarmAdmin .suc-admin-table td:nth-child(n+6):nth-child(-n+8) {font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700;}
+ #sucFarmAdmin .suc-admin-table .suc-dif {min-width:70px;max-width:100%;padding:6px 8px;font-size:16px;white-space:nowrap;}
+ #sucFarmAdmin .suc-admin-table .suc-res {display:block;font-size:12px;white-space:normal;word-break:normal;overflow-wrap:normal;line-height:1.4;}
+ #sucFarmAdmin .suc-admin-table .suc-res-detalle {display:block;font-size:11px;white-space:nowrap;line-height:1.4;}
+ #sucFarmAdmin .suc-admin-table td:nth-child(9) {overflow-wrap:break-word;}
+ #sucFarmAdmin .suc-admin-table td:nth-child(10) {overflow-wrap:anywhere;}
+ #sucFarmAdmin .suc-admin-table td form {min-width:0;max-width:100%;}
+ #sucFarmAdmin .suc-admin-table td :is(input,textarea,select,button) {max-width:100%;min-width:0;}
+ #sucFarmAdmin .suc-admin-table td button {white-space:normal;overflow-wrap:normal;}
+ #sucFarmAdmin .suc-monitor table :is(th,td) {word-break:normal;overflow-wrap:normal;}
+ #sucFarmAdmin .suc-monitor .suc-stats {grid-template-columns:repeat(auto-fit,minmax(165px,1fr));}
+ #sucFarmAdmin .suc-monitor .suc-stats small {overflow-wrap:normal;word-break:normal;}
+ @media(max-width:680px){.suc-main.suc-admin-wide{padding-inline:8px;} #sucFarmAdmin .suc-monitor .suc-stats{grid-template-columns:repeat(2,minmax(0,1fr));}}
+}
