@@ -482,15 +482,33 @@ function verificarAccesoInventarios(): void
 {
     if (!esInventarios()) return;
     $archivo = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
-    if (in_array($archivo, ['existencias.php', 'inventarios_fisico.php', 'inventarios_virtual.php', 'inventarios_control.php', 'inventarios_sucursales.php', 'inventarios_reconteos_sucursales.php', 'session_keepalive.php', 'logout.php'], true)) return;
+    if (in_array($archivo, ['existencias.php', 'inventarios_fisico.php', 'inventarios_virtual.php', 'inventarios_control.php', 'inventarios_sucursales.php', 'inventarios_reconteos_sucursales.php', 'inventarios_equipos_v15.php', 'session_keepalive.php', 'logout.php'], true)) return;
     http_response_code(403);
     auditLog(['modulo'=>auditModuleForScript($archivo),'accion'=>'ACCESO_DENEGADO','descripcion'=>'El perfil INVENTARIOS intentó acceder a un módulo no autorizado.','metadata'=>['archivo'=>$archivo]]);
     echo 'Acceso denegado: perfil exclusivo de Inventarios.';
     exit;
 }
 
+function esConteoEquipo(?array $usuario = null): bool
+{ return in_array(($usuario ?? currentUser())['rol'] ?? '', ['MOSTRADOR','PIQUEO','ALMACEN','BODEGA'], true); }
+
+function verificarAccesoConteoEquipo(): void
+{
+ // Revoca permisos de sesiones antiguas al cambiar rol o desactivar una cuenta.
+ static $checked=false;if($checked)return;$checked=true;
+ if (!isLoggedIn()) return;
+ $route=basename((string)($_SERVER['SCRIPT_NAME']??''));
+ if(!in_array($route,['login.php','logout.php'],true)){
+  try{$db=(new Database())->connect();$st=$db->prepare('SELECT rol,estado FROM usuarios WHERE id=?');$st->execute([(int)(currentUser()['id']??0)]);$fresh=$st->fetch(PDO::FETCH_ASSOC);if(!$fresh||!(int)$fresh['estado']||$fresh['rol']!==(currentUser()['rol']??'')){http_response_code(403);exit('Permisos cambiados o cuenta inactiva. Cierra sesión en logout.php e inicia nuevamente.');}}
+  catch(Throwable $e){error_log('V15.5 autorización: '.$e->getMessage());http_response_code(503);exit('No se pudo verificar el acceso.');}
+ }
+ if (!esConteoEquipo()) return;
+ if (!in_array(basename((string)($_SERVER['SCRIPT_NAME']??'')), ['inventarios_equipos_v15.php','login.php','logout.php','session_keepalive.php'],true)) {http_response_code(403); exit('Acceso exclusivo al conteo asignado.');}
+}
+
 function paginaInicialUsuario(?array $usuario = null): string
 {
+    if (esConteoEquipo($usuario)) return 'inventarios_equipos_v15.php';
     if (esInventarios($usuario)) return 'inventarios_fisico.php';
     return esJefeAlmacenLimitado($usuario)
         ? 'resurtidos.php'
@@ -507,6 +525,7 @@ function requireLogin(): void
     $_SESSION['ultimo_acceso'] = time();
     renovarCookieSesion();
 
+    verificarAccesoConteoEquipo();
     verificarAccesoJefeAlmacen();
     verificarAccesoInventarios();
 
@@ -547,3 +566,6 @@ function logoutUser(): void
 
     session_destroy();
 }
+
+// También protege rutas que incluyen auth.php sin llamar requireLogin().
+verificarAccesoConteoEquipo();

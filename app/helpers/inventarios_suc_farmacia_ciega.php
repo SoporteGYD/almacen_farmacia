@@ -30,7 +30,7 @@ trait InventariosSucFarmaciaCiega {
  public function misAreasFarmacia():array{
   $sql='SELECT a.area,a.cerrado_en,j.id jornada_id,j.nombre,b.nombre sucursal,j.cerrado_en jornada_cerrada FROM inventarios_suc_areas a JOIN inventarios_suc_jornadas j ON j.id=a.jornada_id JOIN inventarios_sucursales b ON b.id=j.sucursal_id';
   $args=[];if(!$this->admin()){$sql.=' JOIN inventarios_suc_equipos e ON e.jornada_id=a.jornada_id AND e.area=a.area WHERE e.usuario_id=?';$args[]=$this->u['id'];}else{$sql.=' WHERE 1=1';}
-  return $this->q($sql.' ORDER BY j.creado_en DESC,b.nombre,a.area',$args)->fetchAll();
+  return $this->q($sql.' AND j.cancelado_en IS NULL ORDER BY j.creado_en DESC,b.nombre,a.area',$args)->fetchAll();
  }
  public function comprobarArea(int $j,string $a):array{return $this->area($j,$a);}
  private function farmaciaReferencias(int $j):array{

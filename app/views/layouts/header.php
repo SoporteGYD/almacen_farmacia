@@ -372,6 +372,7 @@ $puedeRecibirTickets =
 <?php if ($user): ?>
 
     <nav class="navbar gd-menu" aria-label="Menú principal">
+        <?php if(in_array($rolUsuario,['ADMINISTRADOR','GERENTE','ENCARGADO','INVENTARIOS'],true)):?><?php endif;?>
         <?php if (function_exists('esInventarios') && esInventarios($user)): ?>
             <a class="gd-home" href="existencias.php">Existencias</a>
             <details class="gd-group"><summary>Inventarios</summary><div class="gd-dropdown">
@@ -450,6 +451,7 @@ $puedeRecibirTickets =
                 <a href="inventarios_virtual.php">Inventario Virtual (Área)</a>
                 <a href="inventarios_control.php">Control de Inventarios</a>
                 <a href="inventarios_sucursales.php">Inventario de Sucursales</a>
+                <a href="inventarios_equipos_v15.php">Equipos y Reconteos</a>
                 <a href="inventarios_ciego.php">Inventario Ciego</a>
                 <a href="inventarios_pendientes.php">Pendientes de localización y reconteo</a>
                 <a href="inventarios_control.php#reportes">Reportes de Inventarios</a>

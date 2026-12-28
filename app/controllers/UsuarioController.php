@@ -64,7 +64,7 @@ class UsuarioController
             'CONSULTA',
             'GERENTE',
             'JEFE_ALMACEN',
-        'INVENTARIOS',
+        'INVENTARIOS', 'MOSTRADOR', 'PIQUEO', 'ALMACEN', 'BODEGA',
         ];
 
         if ($nombre === '' || $usuario === '' || $correo === '' || $password === '') {
@@ -82,14 +82,14 @@ class UsuarioController
         }
 
         if ($rol === 'INVENTARIOS') { $almacenId = 1; }
-        if ($rol !== 'ADMINISTRADOR' && empty($almacenId)) {
+        if (!in_array($rol,['ADMINISTRADOR','MOSTRADOR','PIQUEO','ALMACEN','BODEGA'],true) && empty($almacenId)) {
             return [
                 'success' => false,
                 'message' => 'Debes asignar un almacén al usuario.'
             ];
         }
 
-        if ($rol === 'ADMINISTRADOR') {
+        if (in_array($rol,['ADMINISTRADOR','MOSTRADOR','PIQUEO','ALMACEN','BODEGA'],true)) {
             $almacenId = null;
         }
 
@@ -244,7 +244,7 @@ class UsuarioController
         'CONSULTA',
         'GERENTE',
         'JEFE_ALMACEN',
-        'INVENTARIOS',
+        'INVENTARIOS', 'MOSTRADOR', 'PIQUEO', 'ALMACEN', 'BODEGA',
     ];
 
     if ($id <= 0 || $nombre === '' || $usuario === '' || $correo === '') {
@@ -262,14 +262,14 @@ class UsuarioController
     }
 
     if ($rol === 'INVENTARIOS') { $almacenId = 1; }
-        if ($rol !== 'ADMINISTRADOR' && empty($almacenId)) {
+        if (!in_array($rol,['ADMINISTRADOR','MOSTRADOR','PIQUEO','ALMACEN','BODEGA'],true) && empty($almacenId)) {
         return [
             'success' => false,
             'message' => 'Debes asignar un almacén al usuario.'
         ];
     }
 
-    if ($rol === 'ADMINISTRADOR') {
+    if (in_array($rol,['ADMINISTRADOR','MOSTRADOR','PIQUEO','ALMACEN','BODEGA'],true)) {
         $almacenId = null;
     }
 
