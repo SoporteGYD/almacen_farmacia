@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/../app/helpers/auth.php';requireLogin();$u=currentUser();
-if(($u['rol']??'')!=='ADMINISTRADOR'){http_response_code(403);exit('Acceso exclusivo de administración.');}
+if(!in_array($u['rol']??'',['ADMINISTRADOR','INVENTARIOS'],true)){http_response_code(403);exit('Acceso exclusivo de administración e inventarios.');}
 if(session_status()===PHP_SESSION_ACTIVE)session_write_close();
 header('Cache-Control: no-store, private');
 require_once __DIR__.'/../app/controllers/InventariosSucursalesController.php';require_once __DIR__.'/../app/helpers/inventarios_dashboard.php';

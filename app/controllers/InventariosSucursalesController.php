@@ -10,6 +10,7 @@ final class InventariosSucursalesController {
  public function __construct(array $u,?PDO $db=null){if(!self::permitido($u))throw new DomainException('Acceso denegado.');$this->u=$u;$this->db=$db??(new Database())->connect();}
  public static function permitido(array $u):bool{return in_array($u['rol']??'',['ADMINISTRADOR','INVENTARIOS'],true);}
  public function admin():bool{return $this->u['rol']==='ADMINISTRADOR';}
+ public function concentradoSupervision(int $j,string $tipo):array{if(!in_array($this->u['rol'],['ADMINISTRADOR','INVENTARIOS'],true)||!in_array($tipo,['FARMACIA','BODEGA'],true))throw new DomainException('Consulta no autorizada.');$jj=$this->jornada($j);if(!empty($jj['cancelado_en']))throw new DomainException('Jornada cancelada.');return $this->concentradoInterno($j,$tipo);}
  private function exigirAdmin():void{if(!$this->admin())throw new DomainException('Operación exclusiva de ADMINISTRADOR.');}
  private function q(string $sql,array $args=[]):PDOStatement{$s=$this->db->prepare($sql);$s->execute($args);return $s;}
  private int $recoveredLocks=0; private int $lockRetries=0;

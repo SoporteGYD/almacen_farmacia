@@ -377,6 +377,8 @@ $puedeRecibirTickets =
             <a class="gd-home" href="existencias.php">Existencias</a>
             <details class="gd-group"><summary>Inventarios</summary><div class="gd-dropdown">
                 <a href="inventarios_fisico.php">Inventario Físico</a>
+                <a href="inventarios_equipos_v15.php">Supervisión de equipos y reportes</a>
+                <a href="dashboard_inventarios.php">Dashboard gerencial de inventarios</a>
                 <a href="inventarios_virtual.php">Inventario Virtual</a>
                 <a href="inventarios_control.php">Control de Inventarios</a>
                 <a href="inventarios_sucursales.php">Inventario de Sucursales</a>
