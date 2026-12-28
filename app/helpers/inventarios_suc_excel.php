@@ -4,6 +4,7 @@ final class InventariosSucExcel {
  public const CAMPOS=['Almacen','DescripcionCategoria','Articulo','CodigoBarras','Nombre','ExistenciaActualRegular','TipoTienda'];
  public const OFICIAL=['DescripcionSubfamilia','DescripcionCategoria','CodigoBarras','Nombre','Actual','Descontinuado','Baja'];
  public const OFICIAL_ARTICULO=['DescripcionSubfamilia','DescripcionCategoria','Articulo','CodigoBarras','Nombre','Actual','Descontinuado','Baja'];
+ public const OFICIAL_CORTO=['CodigoBarras','Nombre','Actual','Descontinuado','Baja'];
  public static function json($x):string{return json_encode($x,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRESERVE_ZERO_FRACTION);}
  public static function cantidad($v):?int{
   if($v===null||$v==='')return null;
@@ -21,9 +22,9 @@ final class InventariosSucExcel {
  }
  public static function normalizarOficial(array $raw,int $fila):array{
   $r=$raw['valores']??null;$alm=trim((string)($raw['almacen']??''));
-  if(!is_array($r)||!in_array(count($r),[7,8],true)||array_keys($r)!==range(0,count($r)-1)||strlen($alm)>30)throw new DomainException("Fila $fila: formato oficial o almacén confirmado inválido.");
+  if(!is_array($r)||!in_array(count($r),[5,7,8],true)||array_keys($r)!==range(0,count($r)-1)||strlen($alm)>30)throw new DomainException("Fila $fila: formato oficial o almacén confirmado inválido.");
   foreach($r as $v)if(!is_scalar($v)&&$v!==null)throw new DomainException("Fila $fila: valor inválido.");
-  $offset=count($r)===8?1:0;$bar=trim((string)$r[2+$offset]);$code=$offset?trim((string)$r[2]):$bar;if($code==='')$code=$bar;$desc=trim((string)$r[3+$offset]);$cat=trim((string)$r[1]);
+  $short=count($r)===5;if($short)$r=[null,null,...$r];$offset=count($r)===8?1:0;$bar=trim((string)$r[2+$offset]);$code=$offset?trim((string)$r[2]):$bar;if($code==='')$code=$bar;$desc=trim((string)$r[3+$offset]);$cat=trim((string)$r[1]);
   if($desc===''||strlen($desc)>255||strlen($bar)>150||strlen($code)>150||strlen($cat)>255||str_starts_with($bar,'SIN-BARRAS-FILA-')||str_starts_with($code,'SIN-BARRAS-FILA-'))throw new DomainException("Fila $fila: nombre o código inválido.");
   $flags=[];foreach([5+$offset,6+$offset] as $idx){$f=strtoupper(str_replace(['Í','í'],'I',trim((string)$r[$idx])));if(!in_array($f,['SI','NO'],true))throw new DomainException("Fila $fila: Baja y Descontinuado deben ser SI o NO.");$flags[]=$f;}
   try{$q=self::cantidad($r[4+$offset]);}catch(DomainException $e){throw new DomainException("Fila $fila: ".$e->getMessage());}
@@ -53,6 +54,12 @@ final class InventariosSucExcel {
   $s['barras_duplicadas']=count(array_filter($bc,fn($n)=>$n>1));$s['huella']=hash_final($ctx);
   if($rows&&($rows[0]['oficial']??false)){$s['formato']='OFICIAL_V15_1';$s['excluidos_oficial']=0;$s['excluidos_cero']=0;$s['excluidos_vacios']=0;$s['activos_oficial']=0;$s['activos_sin_barras']=0;$s['activos_vacios']=0;$activeBars=[];foreach($rows as $r){if($r['excluir_oficial']){$s['excluidos_oficial']++;$s[$r['existencia_original']===null?'excluidos_vacios':'excluidos_cero']++;}else{$s['activos_oficial']++;if($r['barras']==='')$s['activos_sin_barras']++;else $activeBars[$r['barras']]=($activeBars[$r['barras']]??0)+1;if($r['existencia_original']===null)$s['activos_vacios']++;}}$s['activos_barras_duplicadas']=count(array_filter($activeBars,fn($n)=>$n>1));}return $s;
  }
+ /** Reconoce encabezados oficiales por nombre, no por posición. */
+ public static function mapaEncabezados(array $headers):array{
+  $aliases=['codigobarras'=>'CodigoBarras','codigodebarras'=>'CodigoBarras','nombre'=>'Nombre','descripcion'=>'Nombre','actual'=>'Actual','existencia'=>'Actual','descontinuado'=>'Descontinuado','baja'=>'Baja','articulo'=>'Articulo','descripcionsubfamilia'=>'DescripcionSubfamilia','descripcioncategoria'=>'DescripcionCategoria'];
+  $map=[];foreach($headers as $col=>$value){$key=strtolower(preg_replace('/[^A-Za-z0-9]/','',strtr(trim((string)$value),['á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u','Á'=>'A','É'=>'E','Í'=>'I','Ó'=>'O','Ú'=>'U'])));if(!isset($aliases[$key]))continue;$name=$aliases[$key];if(isset($map[$name]))throw new DomainException('Encabezado duplicado o ambiguo: '.$name);$map[$name]=$col;}
+  $missing=array_diff(self::OFICIAL_CORTO,array_keys($map));if($missing)throw new DomainException('Faltan encabezados obligatorios: '.implode(', ',$missing));return $map;
+ }
  public static function leer(string $path,string $codigoConfirmado=''):array{
   require_once __DIR__.'/../../vendor/autoload.php';
   $reader=new \PhpOffice\PhpSpreadsheet\Reader\Xlsx();$reader->setReadDataOnly(false);$reader->setReadEmptyCells(false);
@@ -61,12 +68,18 @@ final class InventariosSucExcel {
   $reader->setLoadSheetsOnly([$name]);$book=$reader->load($path);
   try{$sheet=$book->getSheetByName($name);if(!$sheet)throw new DomainException('Hoja de inventario no encontrada.');
    $last=$sheet->getHighestDataRow();if($last>60001)throw new DomainException('Archivo demasiado grande (máximo 60,000 artículos).');
-   $header=[];foreach(range('A','G') as $c)$header[]=trim((string)$sheet->getCell($c.'1')->getValue());$header8=$header;$header8[]=trim((string)$sheet->getCell('H1')->getValue());$withArticle=$header8===self::OFICIAL_ARTICULO;$official=$withArticle||($header===self::OFICIAL&&$header8[7]==='');$columns=$withArticle?range('A','H'):range('A','G');
-   if(!$official&&($name!=='CATALOGO'||$header!==self::CAMPOS))throw new DomainException('Encabezados no reconocidos: usa CATALOGO anterior o el Excel oficial de existencias (CodigoBarras, Nombre, Actual, Descontinuado, Baja).');
+   $header=[];foreach(range('A','G') as $c)$header[]=trim((string)$sheet->getCell($c.'1')->getValue());$header8=$header;$header8[]=trim((string)$sheet->getCell('H1')->getValue());$withArticle=$header8===self::OFICIAL_ARTICULO;$short=array_slice($header,0,5)===self::OFICIAL_CORTO&&$header[5]===''&&$header[6]===''&&$header8[7]==='';$official=$short||$withArticle||($header===self::OFICIAL&&$header8[7]==='');$columns=$short?range('A','E'):($withArticle?range('A','H'):range('A','G'));
+   $flex=false;$map=[];if($official&&\PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn(1))>count($columns))$official=false;
+   if(!$official&&($name!=='CATALOGO'||$header!==self::CAMPOS)){
+    $headers=[];$max=\PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn(1));if($max>256)throw new DomainException('Demasiadas columnas en el encabezado.');
+    for($ci=1;$ci<=$max;$ci++){$col=\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($ci);$headers[$col]=$sheet->getCell($col.'1')->getValue();}
+    $map=self::mapaEncabezados($headers);$flex=true;$official=true;$columns=array_values($map);
+   }
    if(strlen(trim($codigoConfirmado))>30)throw new DomainException('Código WinCaja demasiado largo.');
-   $rows=[];$seen=[];$alm=null;for($i=2;$i<=$last;$i++){$r=[];foreach($columns as $c){$cell=$sheet->getCell($c.$i);if(in_array($cell->getDataType(),['f','e'],true))throw new DomainException("Fila $i: no se aceptan fórmulas ni errores de celda; exporta valores desde WinCaja.");$v=$cell->getValue();if(in_array($c,$official&&!$withArticle?['C']:['C','D'],true)&&$v!==null){if(is_numeric($v)&&!is_string($v)){if(abs((float)$v)>=1e15||floor((float)$v)!==(float)$v)throw new DomainException("Fila $i: código numérico de precisión insegura; exporta como texto.");$v=$cell->getFormattedValue();} $v=(string)$v;}$r[]=$v;}
+   $rows=[];$seen=[];$alm=null;for($i=2;$i<=$last;$i++){$r=[];foreach($columns as $c){$cell=$sheet->getCell($c.$i);if(in_array($cell->getDataType(),['f','e'],true))throw new DomainException("Fila $i: no se aceptan fórmulas ni errores de celda; exporta valores desde WinCaja.");$v=$cell->getValue();if(in_array($c,$flex?array_values(array_intersect_key($map,array_flip(['CodigoBarras','Articulo']))):($short?['A']:($official&&!$withArticle?['C']:['C','D'])),true)&&$v!==null){if(is_numeric($v)&&!is_string($v)){if(abs((float)$v)>=1e15||floor((float)$v)!==(float)$v)throw new DomainException("Fila $i: código numérico de precisión insegura; exporta como texto.");$v=$cell->getFormattedValue();} $v=(string)$v;}$r[]=$v;}
     if(count(array_filter($r,fn($v)=>$v!==null&&$v!==''))===0)continue;
-    $row=self::normalizar($official?['formato'=>'OFICIAL_V15_1','almacen'=>trim($codigoConfirmado),'valores'=>$r]:$r,$i);
+    $meta=[];if($flex){$byCol=array_combine($columns,$r);$fields=isset($map['Articulo'])?self::OFICIAL_ARTICULO:self::OFICIAL;$meta=['encabezados_origen'=>$headers,'valores_reconocidos'=>$byCol];$r=array_map(fn($field)=>isset($map[$field])?$byCol[$map[$field]]:null,$fields);}
+    $row=self::normalizar($official?['formato'=>'OFICIAL_V15_1','almacen'=>trim($codigoConfirmado),'valores'=>$r]+$meta:$r,$i);
     if(!$official){if(isset($seen[$row['articulo']]))throw new DomainException("Artículo repetido {$row['articulo']} en filas {$seen[$row['articulo']]} y $i. Corrige el archivo de origen.");$seen[$row['articulo']]=$i;}
     $alm??=$row['almacen'];if($alm!==$row['almacen'])throw new DomainException('El archivo mezcla varios almacenes.');$rows[]=$row;
    }if(!$rows)throw new DomainException('La hoja no contiene registros.');return ['almacen'=>$alm,'rows'=>$rows,'resumen'=>self::resumen($rows),'oficial'=>$official];
