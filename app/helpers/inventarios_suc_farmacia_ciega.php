@@ -1,11 +1,12 @@
 <?php
+require_once __DIR__.'/inventarios_bodega_v164b.php';
 /** Farmacia: las áreas son sectores físicos, NO ubicaciones de catálogo. */
 const SUC_FARMACIA_AREAS = ['MOSTRADOR','PIQUEO','ALMACEN'];
 const SUC_HALLAZGO_ID_BASE = 1000000000000;
 function sucFarmaciaArea(string $a):bool{return in_array($a,SUC_FARMACIA_AREAS,true);}
-function sucResultadoCiego(array $cs,array $cierres,int $ref):array{
+function sucResultadoCiego(array $cs,array $cierres,int $ref,array $areas=SUC_FARMACIA_AREAS):array{
  $fisico=0;$neto=0;$revisiones=0;$pend=0;
- foreach(SUC_FARMACIA_AREAS as $a){$c=$cs[$a]??null;if($c){$fisico+=(int)$c['fisico'];$neto+=(int)$c['neto'];$revisiones+=(int)$c['revisiones'];}if(empty($cierres[$a]))$pend++;}
+ foreach($areas as $a){$c=$cs[$a]??null;if($c){$fisico+=(int)$c['fisico'];$neto+=(int)$c['neto'];$revisiones+=(int)$c['revisiones'];}if(empty($cierres[$a]))$pend++;}
  $pre=$fisico-$neto-$ref;$dif=$pend?null:$pre;
  if($pend&&$ref===0&&$fisico===0&&$neto===0&&!$cs)return ['fisico'=>0,'neto'=>0,'pendientes'=>0,'dif'=>null,'dif_preliminar'=>0,'revisiones'=>0,'obligatorio'=>false,'estado'=>'CERO SIN HALLAZGO'];
  return ['fisico'=>$fisico,'neto'=>$neto,'pendientes'=>$pend,'dif'=>$dif,'dif_preliminar'=>$pre,'revisiones'=>$revisiones,'obligatorio'=>$ref!==0||$fisico!==0||$neto!==0,'estado'=>$pend?'PENDIENTE':($dif===0?'CUADRADO':'POR VERIFICAR')];
@@ -37,7 +38,7 @@ trait InventariosSucFarmaciaCiega {
   $rs=$this->q("SELECT d.id ref_id,r.articulo,r.barras,r.descripcion,'' ubicacion,r.referencia,r.producto_id,i.corte,NULL hallazgo_estado,NULL hallazgo_motivo FROM inventarios_suc_detalle d JOIN inventarios_suc_importacion_detalle r ON r.id=d.referencia_id JOIN inventarios_suc_importaciones i ON i.id=r.importacion_id WHERE d.jornada_id=? ORDER BY r.descripcion,r.id",[$j])->fetchAll();
   foreach($rs as $r)if((int)$r['ref_id']>=SUC_HALLAZGO_ID_BASE)throw new DomainException('Rango de identificadores de farmacia incompatible.');
   $hs=$this->q("SELECT h.id ref_id,h.codigo articulo,h.codigo barras,h.descripcion,'' ubicacion,CASE WHEN h.estado='CONFIRMADO' THEN h.referencia_confirmada ELSE NULL END referencia,NULL producto_id,i.corte,h.estado hallazgo_estado,h.motivo hallazgo_motivo FROM inventarios_suc_farmacia_hallazgos h JOIN inventarios_suc_jornadas j ON j.id=h.jornada_id JOIN inventarios_suc_importaciones i ON i.id=j.importacion_id WHERE h.jornada_id=? AND h.estado IN ('PENDIENTE','CONFIRMADO') ORDER BY h.descripcion,h.id",[$j])->fetchAll();
-  return array_merge($rs,$hs);
+  return gyd164bApply($this->db,$j,array_merge($rs,$hs));
  }
  private function farmaciaCapturas(int $j,string $a):array{return array_column($this->q('SELECT * FROM inventarios_suc_area_capturas WHERE jornada_id=? AND area=?',[$j,$a])->fetchAll(),null,'ref_id');}
  public function buscarCiego(int $j,string $a,string $term):array{

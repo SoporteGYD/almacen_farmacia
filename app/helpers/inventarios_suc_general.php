@@ -30,13 +30,13 @@ trait InventariosSucGeneral {
   return $this->concentradoInterno($j,$tipo);
  }
  private function concentradoInterno(int $j,string $tipo):array{
-  $jj=$this->jornada($j);if($jj['cerrado_en']){$snap=json_decode($jj['resumen_json'],true,512,JSON_THROW_ON_ERROR);return $snap[$tipo]??[];}
-  $areas=$tipo==='BODEGA'?['BODEGA']:SUC_FARMACIA_AREAS;$cierres=[];foreach($this->areas($j) as $a)$cierres[$a['area']]=$a['cerrado_en'];
+  $jj=$this->jornada($j);$tuxtla=gyd164bTuxtla($this->db,$j);if($tipo==='BODEGA'&&(gyd164bMeta($this->db,$j)||$tuxtla))return [];if($jj['cerrado_en']){$snap=json_decode($jj['resumen_json'],true,512,JSON_THROW_ON_ERROR);return $snap[$tipo]??[];}
+  $areas=$tipo==='BODEGA'?['BODEGA']:($tuxtla?array_merge(SUC_FARMACIA_AREAS,['BODEGA']):SUC_FARMACIA_AREAS);$cierres=[];foreach($this->areas($j) as $a)$cierres[$a['area']]=$a['cerrado_en'];
   $cap=[];foreach($this->q('SELECT * FROM inventarios_suc_area_capturas WHERE jornada_id=?',[$j])->fetchAll() as $r)$cap[$r['area']][$r['ref_id']]=$r;
   $ac=[];foreach($this->q('SELECT * FROM inventarios_suc_resultados WHERE jornada_id=? AND tipo=?',[$j,$tipo])->fetchAll() as $r)$ac[$r['ref_id']]=$r;
   $steps=[];if($tipo==='FARMACIA')foreach($this->q("SELECT datos FROM inventarios_suc_auditoria WHERE jornada_id=? AND accion='RECONTEO_FARMACIA_V9' ORDER BY id",[$j])->fetchAll() as $e){$v=json_decode($e['datos'],true);if(is_array($v)&&isset($v['ref'],$v['conteo']))$steps[$v['ref']]=$v;}
   $out=[];foreach($this->referencias($j,$tipo) as $r){$cs=[];foreach($areas as $a)if(isset($cap[$a][$r['ref_id']]))$cs[$a]=$cap[$a][$r['ref_id']];
-   $s=$tipo==='FARMACIA'?sucResultadoCiego($cs,$cierres,(int)$r['referencia']):sucResultado($cs,$areas,(int)$r['referencia'])+['obligatorio'=>true];
+   $s=$tipo==='FARMACIA'?sucResultadoCiego($cs,$cierres,(int)$r['referencia'],$areas):sucResultado($cs,$areas,(int)$r['referencia'])+['obligatorio'=>true];
    $hash=hash('sha256',InventariosSucExcel::json($tipo==='FARMACIA'?[$cs,array_intersect_key($cierres,array_flip($areas)),$r['hallazgo_estado']??null]:$cs));$mot='';
    if($tipo==='FARMACIA'&&($r['hallazgo_estado']??'')==='PENDIENTE'){$s['estado']='IDENTIFICAR HALLAZGO';$s['obligatorio']=true;$s['dif']=null;$s['dif_preliminar']=null;}
    if($s['dif']!==null&&$s['dif']!==0&&isset($ac[$r['ref_id']])&&hash_equals($hash,$ac[$r['ref_id']]['huella'])){$s['estado']=$s['dif']<0?'FALTANTE ACLARADO':'SOBRANTE ACLARADO';$mot=$ac[$r['ref_id']]['motivo'];}

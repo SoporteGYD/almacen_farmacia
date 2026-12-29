@@ -6,10 +6,10 @@
 <?php
 $cycles=$ctl->ciclos();$active=false;$gydFolderLinked=[];
 // Carga de metadatos únicamente; el detalle de productos se consulta al abrir una etapa.
-$folderDb=(new Database())->connect();
+$folderDb=(new Database())->connect();$folderTuxtla=array_column($folderDb->query('SELECT jornada_id FROM gyd_v164b_tuxtla')->fetchAll(PDO::FETCH_ASSOC),null,'jornada_id');$folderPrecarga=array_column($folderDb->query('SELECT jornada_id,piezas,corte_bodega FROM gyd_v164b_hidalgo')->fetchAll(PDO::FETCH_ASSOC),null,'jornada_id');
 $folderTeamRows=$folderDb->query('SELECT e.id,e.jornada_id,e.nombre,e.area,e.cerrado_en,e.abierto_en,u.nombre lider_actual FROM gyd_v155_equipos e LEFT JOIN usuarios u ON u.id=e.usuario_id ORDER BY e.area,e.nombre,e.id')->fetchAll(PDO::FETCH_ASSOC);
 $folderTeams=[];foreach($folderTeamRows as $ft)$folderTeams[(int)$ft['jornada_id']][$ft['area']][]=$ft;
-$folderStats=[];foreach($folderDb->query("SELECT c.equipo_id,c.etapa,COUNT(*) n,COALESCE(SUM(c.fisico),0) piezas FROM gyd_v155_capturas c JOIN gyd_v155_equipos e ON e.id=c.equipo_id LEFT JOIN inventarios_suc_farmacia_hallazgos h ON e.area<>'BODEGA' AND h.id=c.ref_id AND h.jornada_id=e.jornada_id WHERE h.id IS NULL OR h.estado<>'VINCULADO' GROUP BY c.equipo_id,c.etapa")->fetchAll(PDO::FETCH_ASSOC) as $fs)$folderStats[(int)$fs['equipo_id']][(int)$fs['etapa']]=$fs;
+$folderStats=[];foreach($folderDb->query("SELECT c.equipo_id,c.etapa,COUNT(*) n,COALESCE(SUM(c.fisico),0) piezas FROM gyd_v155_capturas c JOIN gyd_v155_equipos e ON e.id=c.equipo_id LEFT JOIN gyd_v164b_tuxtla tg ON tg.jornada_id=e.jornada_id LEFT JOIN inventarios_suc_farmacia_hallazgos h ON (e.area<>'BODEGA' OR tg.jornada_id IS NOT NULL) AND h.id=c.ref_id AND h.jornada_id=e.jornada_id WHERE h.id IS NULL OR h.estado<>'VINCULADO' GROUP BY c.equipo_id,c.etapa")->fetchAll(PDO::FETCH_ASSOC) as $fs)$folderStats[(int)$fs['equipo_id']][(int)$fs['etapa']]=$fs;
 $folderRequests=[];foreach($folderDb->query('SELECT jornada_id,tipo,etapa,COUNT(*) n FROM gyd_v155_solicitudes GROUP BY jornada_id,tipo,etapa')->fetchAll(PDO::FETCH_ASSOC) as $fr)$folderRequests[(int)$fr['jornada_id']][$fr['tipo']][(int)$fr['etapa']]=(int)$fr['n'];
 foreach($cycles as $cy):
  $active=$active||(!empty($cy['activa'])&&empty($cy['cancelado_en']));$cid=(int)$cy['id'];$cancelCycle=!empty($cy['cancelado_en']);
@@ -29,7 +29,7 @@ foreach($cycles as $cy):
  <div class="gyd-folder"><p><b>#<?=sh($id)?> · <?=sh($jr['nombre'])?></b> <span class="gyd-state <?=$cancel?'gyd-cancelled':''?>"><?=sh(sucEstadoCancelacion($jr))?></span></p>
  <p><a class="suc-btn secondary" href="<?=sh(su(['j'=>$id]))?>"><?=$cancel?'Historial y motivo de cancelación':'Abrir control de sucursal'?></a> <?php if($mode&&!$cancel):?><a class="suc-btn secondary" href="<?=sh('inventarios_equipos_v15.php?'.http_build_query(['j'=>$id]))?>">Equipos y reconteos</a><?php endif;?></p>
  <?php if($cancel)sucInfoCancelacion($jr);?>
- <?php foreach(array_unique(array_merge($areaNames,array_keys($areaMap),array_keys($teamAreas))) as $an):$ts=$teamAreas[$an]??[];$kind=$an==='BODEGA'?'BODEGA':'FARMACIA';?>
+ <?php foreach(array_unique(array_merge($areaNames,array_keys($areaMap),array_keys($teamAreas))) as $an):if($an==='BODEGA'&&isset($folderPrecarga[$id])):$bp=$folderPrecarga[$id];?><details class="gyd-folder"><summary>📁 BODEGA <span class="gyd-state">PRECARGADA · SIN CONTEO FÍSICO</span></summary><p><?=sn($bp['piezas'])?> piezas del sistema · <?=sh($bp['corte_bodega'])?></p><?php if(!$cancel):?><a class="suc-btn secondary" href="<?=sh('inventarios_equipos_v15.php?'.http_build_query(['j'=>$id,'precarga164b'=>1]))?>">Consultar productos precargados</a><?php endif;?></details><?php continue;endif;$ts=$teamAreas[$an]??[];$kind=$an==='BODEGA'&&!isset($folderTuxtla[$id])?'BODEGA':'FARMACIA';?>
  <details class="gyd-folder"><summary>📁 <?=sh($an)?> <span class="gyd-meta"><?=count($ts)?> sesiones</span></summary><div class="gyd-indent">
  <?php if(!$ts):?><p class="suc-muted"><?=$mode?'Sin sesiones a esta área.':'Jornada del flujo anterior; no existen conteos separados por líder.'?></p><?php if(!$mode&&!$cancel&&isset($areaMap[$an])):?><a class="suc-btn secondary" href="<?=sh(su(['j'=>$id,'area'=>$an]))?>">Consultar área en flujo anterior</a><?php endif;endif;?>
  <?php foreach($ts as $ft):$tid=(int)$ft['id'];?>

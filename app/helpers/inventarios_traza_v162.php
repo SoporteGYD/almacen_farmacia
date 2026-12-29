@@ -4,10 +4,10 @@ declare(strict_types=1);
 function gyd162rows(PDO $db,string $sql,array $args):array{$st=$db->prepare($sql);$st->execute($args);return $st->fetchAll(PDO::FETCH_ASSOC);}
 function gyd162data(PDO $db,EquiposInventarioV155 $ctl,int $j,array $get):array{
  if(!$ctl->canViewReports()||!$j)throw new DomainException('Consulta no autorizada.');
- $journey=$ctl->journey($j);if(!$ctl->mode($j))throw new DomainException('Jornada sin conteo por equipos.');
+ $journey=$ctl->journey($j);$tuxtla=gyd164bTuxtla($db,$j)!==null;if(!$ctl->mode($j))throw new DomainException('Jornada sin conteo por equipos.');
  $stage=(int)($get['te']??1);if(!in_array($stage,[1,2,3],true))$stage=1;
  $team=max(0,(int)($get['ts']??0));$actor=max(0,(int)($get['tu']??0));$area=(string)($get['ta']??'');if(!in_array($area,EquiposInventarioV155::ROLES,true))$area='';
- $q=mb_substr(trim(is_string($get['tq']??null)?$get['tq']:''),0,150);$kind=(string)($get['tt']??'');if(!in_array($kind,['FARMACIA','BODEGA'],true))$kind='';$ref=max(0,(int)($get['tr']??0));
+ $q=mb_substr(trim(is_string($get['tq']??null)?$get['tq']:''),0,150);$kind=(string)($get['tt']??'');if(!in_array($kind,['FARMACIA','BODEGA'],true))$kind='';if($tuxtla&&$kind==='BODEGA'){$kind='FARMACIA';if($area==='')$area='BODEGA';}$ref=max(0,(int)($get['tr']??0));
  $teams=array_column($ctl->teams($j),null,'id');$orig=[];$obs=[];$actors=[];$open=[];$close=[];$rawHistory=[];
  foreach(gyd162rows($db,'SELECT ev.id,ev.usuario_id,ev.accion,ev.datos,ev.fecha,u.nombre FROM gyd_v155_eventos ev LEFT JOIN usuarios u ON u.id=ev.usuario_id WHERE ev.jornada_id=? ORDER BY ev.id',[$j]) as $ev){
   $d=json_decode($ev['datos'],true);if(!is_array($d))$d=[];$id=(int)($d['equipo']??0);
@@ -26,22 +26,23 @@ function gyd162data(PDO $db,EquiposInventarioV155 $ctl,int $j,array $get):array{
  }
  // Identidad del producto se une por jornada y por tipo; no se cruzan IDs de bodega y farmacia.
  $sql="SELECT c.equipo_id,c.ref_id,c.etapa,c.fisico,c.actualizado,c.usuario_id,u.nombre actor,e.area,CASE WHEN e.area='BODEGA' THEN b.codigo ELSE COALESCE(r.articulo,h.codigo) END articulo,CASE WHEN e.area='BODEGA' THEN b.barras ELSE COALESCE(r.barras,h.codigo) END barras,CASE WHEN e.area='BODEGA' THEN b.descripcion ELSE COALESCE(r.descripcion,h.descripcion) END descripcion,h.estado hallazgo_estado FROM gyd_v155_capturas c JOIN gyd_v155_equipos e ON e.id=c.equipo_id LEFT JOIN usuarios u ON u.id=c.usuario_id LEFT JOIN inventarios_suc_detalle d ON e.area<>'BODEGA' AND d.jornada_id=e.jornada_id AND d.id=c.ref_id LEFT JOIN inventarios_suc_importacion_detalle r ON r.id=d.referencia_id LEFT JOIN inventarios_suc_farmacia_hallazgos h ON e.area<>'BODEGA' AND h.jornada_id=e.jornada_id AND h.id=c.ref_id LEFT JOIN inventarios_suc_bodega_ref b ON e.area='BODEGA' AND b.jornada_id=e.jornada_id AND b.id=c.ref_id WHERE e.jornada_id=? AND c.etapa=? ORDER BY c.actualizado DESC,c.equipo_id,c.ref_id";
+ if($tuxtla)$sql=str_replace(["e.area='BODEGA'","e.area<>'BODEGA'"],['1=0','1=1'],$sql);
  $rows=[];$codes=[];$pieces=0;$identities=[];
  foreach(gyd162rows($db,$sql,[$j,$stage]) as $r){$id=(int)$r['equipo_id'];$s=$base[$id];$uid=(int)$r['usuario_id'];$ev=$obs[$id.':'.$r['ref_id'].':'.$stage]??null;
   $matched=$ev&&$ev['accion']==='CAPTURA'&&$ev['actor']===$uid&&$ev['fisico']!==null&&(int)$ev['fisico']===(int)$r['fisico'];
   $name=$matched?$ev['nombre']:($r['actor']??('Usuario #'.$uid));$actors[$uid]=$name;
-  $code=(string)($r['barras']!==null&&$r['barras']!==''?$r['barras']:($r['articulo']??''));$desc=(string)($r['descripcion']??('Referencia histórica #'.$r['ref_id']));$type=$r['area']==='BODEGA'?'BODEGA':'FARMACIA';$key=$type.':'.($code!==''?'BAR-'.$code:'REF-'.$r['ref_id']);
+  $code=(string)($r['barras']!==null&&$r['barras']!==''?$r['barras']:($r['articulo']??''));$desc=(string)($r['descripcion']??('Referencia histórica #'.$r['ref_id']));$type=$r['area']==='BODEGA'&&!$tuxtla?'BODEGA':'FARMACIA';$key=$type.':'.($code!==''?'BAR-'.$code:'REF-'.$r['ref_id']);
   $identities[$type.':'.$r['ref_id']]=['codigo'=>$r['articulo'],'barras'=>$code,'descripcion'=>$desc];$historical=$r['hallazgo_estado']==='VINCULADO';$known=$r['descripcion']!==null;$state=$historical?'Histórico vinculado (no sumar)':(!$known?'Referencia no disponible (no sumar)':'Captura registrada');
   if(!$historical&&$known){$stats[$id]['codigos'][$key]=true;$stats[$id]['registros']++;$stats[$id]['piezas']+=(int)$r['fisico'];}$stats[$id]['usuarios'][$uid]=$name;
   if(($team&&$id!==$team)||($actor&&$uid!==$actor)||($area!==''&&$r['area']!==$area)||($kind!==''&&$type!==$kind)||($ref&&(int)$r['ref_id']!==$ref)||($q!==''&&mb_stripos($code.' '.$r['articulo'].' '.$desc.' '.$s['equipo'].' '.$name,$q)===false))continue;
   if(!$historical&&$known){$codes[$key]=true;$pieces+=(int)$r['fisico'];}
   $rows[]=['sesion'=>$id,'equipo'=>$s['equipo'],'area'=>$s['area'],'origen'=>$s['origen'],'actor'=>$name.' (#'.$uid.')','actor_id'=>$uid,'etapa'=>$stage,'ref'=>(int)$r['ref_id'],'codigo'=>$code,'articulo'=>$r['articulo']??'','descripcion'=>$desc,'fisico'=>(int)$r['fisico'],'fecha'=>$r['actualizado'],'observacion'=>$matched?$ev['motivo']:'','estado'=>$state.(!$matched?' · sin evento de captura coincidente':'')];
  }
- $summary=[];foreach($base as $id=>$s){if(($team&&$id!==$team)||($area!==''&&$s['area']!==$area)||($kind!==''&&($s['area']==='BODEGA'?'BODEGA':'FARMACIA')!==$kind))continue;$v=$stats[$id];$summary[]=$s+['codigos'=>count($v['codigos']),'registros'=>$v['registros'],'piezas'=>$v['piezas'],'usuarios'=>implode(', ',array_map(fn($k,$n)=>$n.' (#'.$k.')',array_keys($v['usuarios']),array_values($v['usuarios'])))];}
+ $summary=[];foreach($base as $id=>$s){if(($team&&$id!==$team)||($area!==''&&$s['area']!==$area)||($kind!==''&&($s['area']==='BODEGA'&&!$tuxtla?'BODEGA':'FARMACIA')!==$kind))continue;$v=$stats[$id];$summary[]=$s+['codigos'=>count($v['codigos']),'registros'=>$v['registros'],'piezas'=>$v['piezas'],'usuarios'=>implode(', ',array_map(fn($k,$n)=>$n.' (#'.$k.')',array_keys($v['usuarios']),array_values($v['usuarios'])))];}
  $history=[];$rawHistory=isset($get['fragmento'])?[]:array_reverse($rawHistory);
  // Los eventos sin etapa corresponden a la jornada o a la sesión completa; no se suman como capturas.
- foreach($rawHistory as &$ev){$v=$ev['detalle'];$ea=(string)($v['area']??'');$ek=(string)($v['tipo']??($ea!==''?($ea==='BODEGA'?'BODEGA':'FARMACIA'):''));$key=$ek.':'.($v['ref']??'');if(isset($identities[$key]))foreach($identities[$key] as $k=>$val)if(!isset($ev['detalle'][$k])||$ev['detalle'][$k]==='')$ev['detalle'][$k]=$val;}unset($ev);
- foreach(gyd162activity($rawHistory,array_values($teams)) as $ev){$v=$ev['detalle'];$sid=(int)($v['equipo']??0);$ea=(string)($v['area']??'');$et=(int)($v['etapa']??0);$ek=(string)($v['tipo']??($ea!==''?($ea==='BODEGA'?'BODEGA':'FARMACIA'):''));
+ foreach($rawHistory as &$ev){$v=$ev['detalle'];$ea=(string)($v['area']??'');$ek=(string)($v['tipo']??($ea!==''?($ea==='BODEGA'&&!$tuxtla?'BODEGA':'FARMACIA'):''));$key=$ek.':'.($v['ref']??'');if(isset($identities[$key]))foreach($identities[$key] as $k=>$val)if(!isset($ev['detalle'][$k])||$ev['detalle'][$k]==='')$ev['detalle'][$k]=$val;}unset($ev);
+ foreach(gyd162activity($rawHistory,array_values($teams)) as $ev){$v=$ev['detalle'];$sid=(int)($v['equipo']??0);$ea=(string)($v['area']??'');$et=(int)($v['etapa']??0);$ek=(string)($v['tipo']??($ea!==''?($ea==='BODEGA'&&!$tuxtla?'BODEGA':'FARMACIA'):''));
   if(($team&&$sid!==$team)||($actor&&(int)$ev['usuario_id']!==$actor)||($area!==''&&$ea!==$area)||($et&&$et!==$stage)||($kind!==''&&$ek!==$kind)||($ref&&(int)($v['ref']??0)!==$ref)||($q!==''&&mb_stripos($ev['explicacion'].' '.($v['barras']??''),$q)===false))continue;
   $history[]=['evento'=>(int)$ev['id'],'fecha'=>$ev['fecha'],'usuario_id'=>(int)$ev['usuario_id'],'usuario'=>$ev['usuario'],'sesion'=>$sid?:'','area'=>$ea,'etapa'=>$et?:'','accion'=>$ev['accion'],'explicacion'=>$ev['explicacion'],'acumulado'=>$v['total_area']??''];
  }
@@ -89,6 +90,12 @@ function gyd162activity(array $events,array $teams):array{
    'AJUSTAR_MOVIMIENTOS'=>$name.' registró una conciliación de movimientos'.$stage.' de '.$product.' en '.$area.'. Neto: '.($d['neto']??'—').'.'.$why,
    'CONFIRMAR_DIFERENCIA'=>$name.' confirmó una diferencia definitiva de '.$product.'. Diferencia: '.($d['diferencia']??'—').'.'.$why,
    'IDENTIFICAR'=>$name.' identificó un hallazgo '.$product.'. Destino: '.($d['destino']??'referencia cero').'.'.$why,
+   'GENERAL_FISICO_TUXTLA'=>$name.' habilitó inventario general físico de Tuxtla: cuatro áreas, referencia WinCaja, sin precarga de Bodega.',
+   'GUARDAR_BORRADOR'=>$name.' guardó provisionalmente '.($qty??'—').' piezas de '.$product.$at.$stage.'.'.$why,
+   'CORREGIR_BORRADOR'=>$name.' corrigió borrador de '.($old??'—').' a '.($qty??'—').' piezas de '.$product.$at.$stage.'.'.$why,
+   'ELIMINAR_BORRADOR'=>$name.' eliminó el borrador de '.($old??'—').' piezas de '.$product.$at.$stage.'.'.$why,
+   'ENVIAR_RECONTEO'=>$name.' confirmó el envío de '.($d['registros']??'—').' códigos'.$at.$stage.'; '.($qty??'—').' piezas.',
+   'PRECARGA_BODEGA_HIDALGO'=>$name.' congeló '.($d['piezas']??'—').' piezas del sistema de Bodega Hidalgo. Origen: '.($d['origen']??'—').'. Corte Bodega: '.($d['corte_bodega']??'—').'. Sin conteo físico.',
    'VINCULAR_HALLAZGO_BODEGA'=>$name.' vinculó el hallazgo #'.($d['id']??'—').' a '.$product.'.'.$why,
    default=>$name.' ejecutó '.str_replace('_',' ',strtolower($r['accion'])).$at.$stage.'.'.($product!==''?' Producto: '.$product.'.':'').$why
   };
