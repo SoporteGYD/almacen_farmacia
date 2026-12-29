@@ -225,6 +225,84 @@ final class EquiposInventarioV155 {
   $this->reportsOnly();$this->journey($j);return $this->rows("SELECT e.id,e.nombre,e.area,s.etapa,COUNT(*) solicitados,SUM(CASE WHEN c.equipo_id IS NOT NULL THEN 1 ELSE 0 END) enviados,SUM(CASE WHEN d.equipo_id IS NOT NULL AND c.equipo_id IS NULL THEN 1 ELSE 0 END) borradores FROM gyd_v155_equipos e JOIN gyd_v155_solicitudes s ON s.jornada_id=e.jornada_id AND s.tipo=CASE WHEN e.area='BODEGA' AND NOT EXISTS (SELECT 1 FROM gyd_v164b_tuxtla tg WHERE tg.jornada_id=e.jornada_id) THEN 'BODEGA' ELSE 'FARMACIA' END LEFT JOIN gyd_v155_capturas c ON c.equipo_id=e.id AND c.ref_id=s.ref_id AND c.etapa=s.etapa LEFT JOIN gyd_v164_borradores d ON d.equipo_id=e.id AND d.ref_id=s.ref_id AND d.etapa=s.etapa WHERE e.jornada_id=? GROUP BY e.id,e.nombre,e.area,s.etapa ORDER BY s.etapa,e.area,e.nombre",[$j]);
  }
  public function adjust(int $j,string $type,int $ref,string $area,string $net,string $reason):void{$this->adminOnly();$reason=trim($reason);if(!preg_match('/^-?\d{1,9}$/D',$net)||strlen($reason)<8||strlen($reason)>2000)throw new DomainException('Neto entero y evidencia de movimientos obligatorios.');$this->tx(function()use($j,$type,$ref,$area,$net,$reason){$this->working($j);if(!in_array($type,['FARMACIA','BODEGA'],true)||!in_array($area,$type==='BODEGA'?['BODEGA']:(gyd164bTuxtla($this->db,$j)?self::ROLES:['MOSTRADOR','PIQUEO','ALMACEN']),true))throw new DomainException('Área inválida.');$s=$this->snapshot($j,$type);$r=$s['rows'][$ref]??null;if(!$r||$r['pendiente']||$r['referencia']===null)throw new DomainException('Espera todos los conteos del producto.');$sum=0;foreach($s['teams'] as $t)if($t['area']===$area)$sum+=(int)($r['vigente'][$t['id']]??0);if($sum-(int)$net<0)throw new DomainException('El físico normalizado de esa área no puede ser negativo.');$this->q('INSERT INTO gyd_v155_ajustes(jornada_id,tipo,ref_id,etapa,area,neto,motivo,usuario_id) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE neto=VALUES(neto),motivo=VALUES(motivo),usuario_id=VALUES(usuario_id)',[$j,$type,$ref,$r['etapa'],$area,(int)$net,$reason,$this->u['id']]);$this->q('DELETE FROM gyd_v155_resueltos WHERE jornada_id=? AND tipo=? AND ref_id=?',[$j,$type,$ref]);$this->event($j,'AJUSTAR_MOVIMIENTOS',['tipo'=>$type,'ref'=>$ref,'etapa'=>$r['etapa'],'area'=>$area,'neto'=>$net,'motivo'=>$reason]);});}
+ public function confirmFinal166(int $j,string $type,int $ref=0):int{
+  $this->reportsOnly();
+
+  return $this->tx(function()use($j,$type,$ref){
+   $this->working($j);
+
+   if(!in_array($type,['FARMACIA','BODEGA'],true)){
+    throw new DomainException('Tipo invalido.');
+   }
+
+   $s=$this->snapshot($j,$type);
+
+   if(!$s['closed']||!$s['rows']){
+    throw new DomainException('El primer conteo debe estar sellado.');
+   }
+
+   if($type==='BODEGA'&&$this->q(
+    'SELECT 1 FROM gyd_v155_bodega_hallazgos WHERE jornada_id=? AND vinculado_ref IS NULL LIMIT 1',
+    [$j]
+   )->fetchColumn()){
+    throw new DomainException('Existen hallazgos de bodega pendientes.');
+   }
+
+   $targets=$ref?[$ref=>($s['rows'][$ref]??null)]:$s['rows'];
+
+   foreach($targets as $r){
+    if(!$r||$r['referencia']===null||$r['dif']===null||$r['pendiente']){
+     throw new DomainException('Existen productos sin identificar o reconteos pendientes.');
+    }
+
+    if($r['dif']!=0&&(int)$r['etapa']<3&&!$r['motivo']){
+     throw new DomainException('Todavia existen diferencias pendientes de otro conteo.');
+    }
+
+    foreach($r['ajustes'] as $etapa=>$areas){
+     if((int)$etapa>=(int)$r['etapa'])continue;
+
+     foreach($areas as $area=>$ajuste){
+      if(!isset($r['ajustes'][$r['etapa']][$area])){
+       throw new DomainException('Falta actualizar la conciliacion de movimientos.');
+      }
+     }
+    }
+   }
+
+   $n=0;
+
+   foreach($targets as $r){
+    if($r['motivo'])continue;
+
+    $resultado=$r['dif']<0?'FALTANTE DEFINITIVO':
+     ($r['dif']>0?'SOBRANTE DEFINITIVO':'CUADRADO CONFIRMADO');
+
+    $motivo=$resultado.' - CONFIRMADO EN CONTEO '.$r['etapa'];
+
+    $this->q(
+     'INSERT INTO gyd_v155_resueltos(jornada_id,tipo,ref_id,motivo,usuario_id) VALUES(?,?,?,?,?)',
+     [$j,$type,$r['ref_id'],$motivo,$this->u['id']]
+    );
+
+    $this->event($j,'CONFIRMAR_DIFERENCIA',[
+     'tipo'=>$type,
+     'ref'=>$r['ref_id'],
+     'codigo'=>$r['barras']?:$r['articulo'],
+     'descripcion'=>$r['descripcion'],
+     'etapa'=>$r['etapa'],
+     'fisico'=>$r['fisico'],
+     'diferencia'=>$r['dif'],
+     'motivo'=>$motivo
+    ]);
+
+    $n++;
+   }
+
+   return $n;
+  });
+ }
+
  public function resolve(int $j,string $type,int $ref,string $reason):void{$this->reportsOnly();$reason=trim($reason);if(strlen($reason)<8||strlen($reason)>2000)throw new DomainException('Documenta la diferencia definitiva.');$this->tx(function()use($j,$type,$ref,$reason){$this->working($j);if(!in_array($type,['FARMACIA','BODEGA'],true))throw new DomainException('Tipo inválido.');$r=$this->snapshot($j,$type)['rows'][$ref]??null;if(!$r||$r['pendiente']||$r['etapa']!==3||!$r['dif']||$r['referencia']===null)throw new DomainException('Solo diferencias del tercer conteo completo.');$this->q('INSERT INTO gyd_v155_resueltos(jornada_id,tipo,ref_id,motivo,usuario_id) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE motivo=VALUES(motivo),usuario_id=VALUES(usuario_id)',[$j,$type,$ref,$reason,$this->u['id']]);$this->event($j,'CONFIRMAR_DIFERENCIA',['tipo'=>$type,'ref'=>$ref,'diferencia'=>$r['dif'],'motivo'=>$reason]);});}
  public function identify(int $j,int $ref,?int $target,mixed $reference,string $reason):void{$this->adminOnly();$reason=trim($reason);if(strlen($reason)<8||strlen($reason)>2000)throw new DomainException('Documenta la identificación.');$this->tx(function()use($j,$ref,$target,$reference,$reason){$this->working($j);$h=$this->one("SELECT * FROM inventarios_suc_farmacia_hallazgos WHERE id=? AND jornada_id=? AND estado='PENDIENTE' FOR UPDATE",[$ref,$j]);if(!$h)throw new DomainException('Hallazgo no pendiente.');if($target){$r=$this->ref($j,'FARMACIA',$target);if(!$r||$r['hallazgo_estado']!==null||$this->q("SELECT 1 FROM gyd_v155_solicitudes WHERE jornada_id=? AND tipo='FARMACIA' AND ref_id=? LIMIT 1",[$j,$target])->fetchColumn()||$this->q("SELECT 1 FROM gyd_v155_ajustes WHERE jornada_id=? AND tipo='FARMACIA' AND ref_id=? LIMIT 1",[$j,$target])->fetchColumn())throw new DomainException('Destino inválido o ya tiene reconteos/ajustes. Identifica hallazgos antes de solicitar reconteos.');foreach($this->rows('SELECT c.* FROM gyd_v155_capturas c JOIN gyd_v155_equipos e ON e.id=c.equipo_id WHERE e.jornada_id=?'.(gyd164bTuxtla($this->db,$j)?'':" AND e.area<>'BODEGA'").' AND c.ref_id=? AND c.etapa=1',[$j,$ref]) as $c){$existing=$this->one('SELECT fisico FROM gyd_v155_capturas WHERE equipo_id=? AND ref_id=? AND etapa=1',[$c['equipo_id'],$target]);if((int)($existing['fisico']??0)+(int)$c['fisico']>999999999)throw new DomainException('Total fuera de rango.');$this->q('INSERT INTO gyd_v155_capturas(equipo_id,ref_id,etapa,fisico,usuario_id) VALUES(?,?,1,?,?) ON DUPLICATE KEY UPDATE fisico=fisico+VALUES(fisico),version=version+1,actualizado=NOW()',[$c['equipo_id'],$target,$c['fisico'],$c['usuario_id']]);}$this->q("UPDATE inventarios_suc_farmacia_hallazgos SET estado='VINCULADO',ref_destino=?,motivo=?,resuelto_por=?,resuelto_en=NOW() WHERE id=?",[$target,$reason,$this->u['nombre'],$ref]);}else{$q=$this->qty($reference);if($q!==0)throw new DomainException('Hallazgo sin referencia congelada: solo confirma referencia cero tras verificar WinCaja, o vincula al producto correcto.');$this->q("UPDATE inventarios_suc_farmacia_hallazgos SET estado='CONFIRMADO',referencia_confirmada=0,motivo=?,resuelto_por=?,resuelto_en=NOW() WHERE id=?",[$reason,$this->u['nombre'],$ref]);}$this->event($j,'IDENTIFICAR',['ref'=>$ref,'destino'=>$target,'motivo'=>$reason]);});}
  public function bodegaFindings(int $j):array{$this->reportsOnly();return $this->rows('SELECT h.*,e.nombre equipo FROM gyd_v155_bodega_hallazgos h JOIN gyd_v155_equipos e ON e.id=h.equipo_id WHERE h.jornada_id=? ORDER BY h.id',[$j]);}

@@ -77,6 +77,11 @@ try{
    case 'solicitar_seleccion':if(!is_array($_POST['seleccion_v163']??null)||!$_POST['seleccion_v163'])throw new DomainException('Selecciona productos pendientes de notificar.');$n=$ctl->request($j,$type,0,false,$_POST['seleccion_v163']);$msg="$n solicitud(es) enviadas.";break;
    case 'solicitar':$n=$ctl->request($j,$type,$ref,($_POST['todos']??'')==='1');$msg="$n solicitud(es) enviadas a todos los equipos del tipo seleccionado.";break;
    case 'ajustar':$ctl->adjust($j,$type,$ref,(string)$_POST['area'],(string)$_POST['neto'],$mot);break;
+   case 'confirmar_final166':
+    if(($_POST['confirmar']??'')!=='1')throw new DomainException('Confirma los resultados definitivos.');
+    $n=$ctl->confirmFinal166($j,$type,$ref);
+    $msg="$n productos confirmados definitivamente.";
+    break;
    case 'resolver':$ctl->resolve($j,$type,$ref,$mot);break;
    case 'identificar':$ctl->identify($j,$ref,((int)($_POST['destino']??0))?:null,$_POST['referencia']??'0',$mot);break;
    case 'vincular_bodega':$ctl->linkBodega($j,(int)$_POST['hallazgo'],(int)$_POST['destino'],$mot);break;
@@ -138,6 +143,52 @@ try{
 <form method="get" class="flex"><input type="hidden" name="j" value="<?=$j?>"><input type="hidden" name="tipo" value="<?=v155e($type)?>"><label>Buscar código o descripción<input name="q" value="<?=v155e($search)?>" maxlength="150"></label><label>Filtro<select name="f"><?php foreach($filters as $k=>$label):?><option value="<?=v155e($k)?>" <?=$filter===$k?'selected':''?>><?=v155e($label)?></option><?php endforeach;?></select></label><button>Actualizar / filtrar</button></form>
 <div class="flex"><p><?=count($rows)?> productos en filtro · Página <?=$page?> de <?=max(1,(int)ceil(count($rows)/35))?></p><small id="estadoAvance163" role="status">Actualización automática cada 15 segundos (se pausa al interactuar).</small></div>
 <?php if($canRequest&&$s['closed']):?><div class="nav"><form method="post" id="lote163" onsubmit="return confirm('¿Notificar los productos seleccionados a todos los equipos correspondientes?')"><?php v155hidden('solicitar_seleccion',['j'=>$j,'tipo'=>$type]);?><button id="enviarLote163" disabled>Notificar seleccionados (0)</button></form><button type="button" class="secondary" id="seleccionar163">Seleccionar pendientes de esta página</button><form method="post"><?php v155hidden('solicitar',['j'=>$j,'tipo'=>$type,'todos'=>1]);?><button onclick="return confirm('¿Notificar todas las diferencias elegibles de este tipo, incluso fuera del filtro?')">Notificar todos los pendientes (<?=$progress['notify']?>)</button></form></div><?php endif;?>
+<?php if($canRequest&&$s['closed']):
+$pend166=0;
+$falt166=0;
+$sobr166=0;
+$cuad166=0;
+$porConfirmar166=0;
+
+foreach($allRows as $x166){
+ if($x166['referencia']===null||$x166['dif']===null||$x166['pendiente']||
+    ($x166['dif']!=0&&(int)$x166['etapa']<3&&!$x166['motivo'])){
+  $pend166++;
+  continue;
+ }
+
+ if($x166['dif']<0)$falt166++;
+ elseif($x166['dif']>0)$sobr166++;
+ else $cuad166++;
+
+ if(!$x166['motivo'])$porConfirmar166++;
+}
+?>
+<div style="border:1px solid #cbd5e1;padding:14px;border-radius:9px;margin:14px 0">
+ <h3>Confirmacion de resultados definitivos</h3>
+ <p>
+  <strong style="color:#991b1b">Faltantes: <?=$falt166?></strong>
+  &nbsp; | &nbsp;
+  <strong style="color:#1d4ed8">Sobrantes: <?=$sobr166?></strong>
+  &nbsp; | &nbsp;
+  <strong style="color:#166534">Cuadrados: <?=$cuad166?></strong>
+  &nbsp; | &nbsp;
+  Pendientes: <?=$pend166?>
+ </p>
+ <form method="post" onsubmit="return confirm('Confirmar todos los resultados definitivos de este tipo de inventario? Incluye productos fuera del filtro actual.')">
+  <?php v155hidden('confirmar_final166',['j'=>$j,'tipo'=>$type,'confirmar'=>1]);?>
+  <button <?=$pend166||!$porConfirmar166?'disabled':''?>>
+   Confirmar todos los resultados definitivos (<?=$porConfirmar166?>)
+  </button>
+ </form>
+ <?php if($pend166):?>
+  <p class="note">Finaliza los conteos pendientes antes de confirmar todos los productos.</p>
+ <?php elseif(!$porConfirmar166):?>
+  <p style="color:#166534;font-weight:bold">Todos los resultados estan confirmados.</p>
+ <?php endif;?>
+</div>
+<?php endif;?>
+
 <div class="scroll"><table class="tabla163"><thead><tr><th>Sel.</th><th>Código / descripción</th><?php if($preHidalgo):?><th>WinCaja general</th><th>Bodega precargada</th><th>Farmacia esperada</th><?php else:?><th>Referencia</th><?php endif;?><?php foreach($areaNames as $an):?><th><?=v155e($an)?></th><?php endforeach;?><th><?=$preHidalgo?'Farmacia física de etapa':'Físico de etapa'?></th><th><?=$preHidalgo?'Farmacia física vigente':'Físico vigente'?></th><?php if($preHidalgo):?><th>General de etapa (suma)</th><th>General vigente (suma)</th><?php endif;?><th>Neto vigente</th><th>Diferencia vigente</th><th>Resultado vigente</th><th>Avance / etapa</th><th>Estado / acciones</th></tr></thead><tbody>
 <?php foreach(array_slice($rows,($page-1)*35,35) as $r):$pr=$progress['products'][$r['ref_id']];?><tr><td><?php if($canRequest&&$s['closed']&&$pr['notify']):?><input type="checkbox" form="lote163" name="seleccion_v163[]" value="<?=v155e($r['ref_id'].':'.($r['etapa']+1))?>" aria-label="Seleccionar <?=v155e($r['descripcion'])?>"><?php else:?>—<?php endif;?></td><td><b><?=v155e($r['descripcion'])?></b><br><small><?=v155e($r['barras']?:$r['articulo'])?> · Ref. #<?=v155e($r['ref_id'])?><?= $r['ubicacion']?' · '.v155e($r['ubicacion']):''?></small></td><?php if($preHidalgo):?><td><?=v155e($r['referencia_general']??'Sin identificar')?></td><td><b><?=number_format((int)$r['bodega_precargada'])?></b><br><small>Sistema · no físico</small></td><td class="<?=($r['referencia']??0)<0?'red':''?>"><?=v155e($r['referencia']??'Sin identificar')?></td><?php else:?><td><?=v155e($r['referencia']??'Sin identificar')?></td><?php endif;?><?php foreach($areaNames as $an):$ap=$pr['areas'][$an];?><td><?= $ap['done']?number_format($ap['pieces']):'—'?><br><small><?=$ap['done']?>/<?=$ap['total']?> sesiones</small></td><?php endforeach;?><td><b><?=number_format($pr['pieces'])?></b><br><small>C<?=$pr['stage']?> · parcial</small></td><td><?=v155e($r['fisico']??'—')?><br><small>C<?=v155e($r['etapa'])?></small></td><?php if($preHidalgo):?><td><?=number_format((int)$r['bodega_precargada']+$pr['pieces'])?><br><small>Parcial C<?=$pr['stage']?></small></td><td><?= $r['fisico']===null?'—':number_format((int)$r['bodega_precargada']+(int)$r['fisico'])?><br><small>C<?=v155e($r['etapa'])?> · incluye sistema</small></td><?php endif;?><td><?=v155e($r['neto']??'—')?></td><?php
 $dif665 = $r['dif'] ?? null;
@@ -170,8 +221,14 @@ if ($dif665 === null) {
     <?php if($dif665!==null):?>
         <br><small>Conteo <?=v155e($r['etapa'])?></small>
     <?php endif;?>
-</td><td><?php gyd163bar($pr['done'],$pr['total']);?><small>C<?=$pr['stage']?> · <?=$pr['done']?>/<?=$pr['total']?> sesiones</small></td><td><span class="tag"><?=v155e($r['estado'])?></span><br><a class="btn secondary" href="<?=v155url(['j'=>$j,'traza_v162'=>1,'te'=>$pr['stage'],'tt'=>$type,'tr'=>$r['ref_id']])?>">¿Quién contó?</a><?php if($canRequest&&$pr['notify']):?><form method="post"><?php v155hidden('solicitar_seleccion',['j'=>$j,'tipo'=>$type]);?><input type="hidden" name="seleccion_v163[]" value="<?=v155e($r['ref_id'].':'.($r['etapa']+1))?>"><button>Notificar C<?=v155e($r['etapa']+1)?></button></form><?php endif;?><details><summary>Acciones / detalle</summary><div class="scroll"><table><thead><tr><th>Equipo</th><th>C1</th><th>C2</th><th>C3</th></tr></thead><tbody><?php foreach($s['teams'] as $t):?><tr><td><?=v155e($t['nombre'].' · '.$t['area'])?></td><?php foreach([1,2,3] as $n):?><td><?=v155e($r['capturas'][$n][$t['id']]['fisico']??($n===1&&$t['cerrado_en']?'0':'—'))?></td><?php endforeach;?></tr><?php endforeach;?></tbody></table></div>
-<?php if($r['motivo']):?><p><?=v155e($r['motivo'])?></p><?php endif;if($writable||$canRequest):if($writable&&$r['estado']==='IDENTIFICAR'&&$type==='FARMACIA'):?><form method="post"><?php v155hidden('identificar',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id'],'referencia'=>0]);?><label>ID de referencia correcta (dejar vacío solo si comprobaste que no tiene saldo en WinCaja)<input type="number" name="destino" min="1"></label><?php v155text('motivo','Evidencia de identificación');?><button>Identificar hallazgo</button></form><?php elseif($canRequest&&$s['closed']&&$r['estado']==='CUADRADO'&&$r['etapa']<3&&!$r['motivo']):?><form method="post"><?php v155hidden('solicitar',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id']]);?><button class="secondary" onclick="return confirm('¿Solicitar una reverificación a todos los equipos correspondientes?')">Reverificar · Conteo <?=v155e($r['etapa']+1)?></button></form><?php elseif($canRequest&&$r['estado']==='CONFIRMAR DIFERENCIA'):?><form method="post"><?php v155hidden('resolver',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id']]);v155text('motivo','Evidencia del tercer conteo y diferencia definitiva');?><button class="danger">Confirmar <?= $r['dif']<0?'faltante':'sobrante'?> definitivo</button></form><?php endif;if($writable&&$s['closed']&&!$r['pendiente']&&$r['referencia']!==null):?><details><summary>Conciliar movimientos (administrador)</summary><form method="post"><?php v155hidden('ajustar',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id']]);?><label>Área<select name="area"><?php foreach($type==='BODEGA'?['BODEGA']:($tuxtlaGeneral?EquiposInventarioV155::ROLES:['MOSTRADOR','PIQUEO','ALMACEN']) as $a):?><option><?=v155e($a)?></option><?php endforeach;?></select></label><label>Neto (entradas +, salidas −) acumulado desde corte al conteo vigente<input type="number" name="neto" required step="1"></label><?php v155text('motivo','Folios, fechas y evidencia');?><button>Guardar conciliación</button></form><?php foreach($r['ajustes'][$r['etapa']]??[] as $a):?><p><?=v155e($a['area'].' · Neto '.$a['neto'].' · '.$a['motivo'])?></p><?php endforeach;?></details><?php endif;endif;?>
+</td><td><?php gyd163bar($pr['done'],$pr['total']);?><small>C<?=$pr['stage']?> · <?=$pr['done']?>/<?=$pr['total']?> sesiones</small></td><td><?php if($r['motivo']&&!$r['pendiente']&&$r['dif']!==null):?>
+<span class="tag" style="background:#dcfce7;color:#166534">
+ <?= $r['dif']<0?'FALTANTE DEFINITIVO':($r['dif']>0?'SOBRANTE DEFINITIVO':'CUADRADO CONFIRMADO')?>
+</span>
+<?php else:?>
+<span class="tag"><?=v155e($r['estado'])?></span>
+<?php endif;?><br><a class="btn secondary" href="<?=v155url(['j'=>$j,'traza_v162'=>1,'te'=>$pr['stage'],'tt'=>$type,'tr'=>$r['ref_id']])?>">¿Quién contó?</a><?php if($canRequest&&$pr['notify']):?><form method="post"><?php v155hidden('solicitar_seleccion',['j'=>$j,'tipo'=>$type]);?><input type="hidden" name="seleccion_v163[]" value="<?=v155e($r['ref_id'].':'.($r['etapa']+1))?>"><button>Notificar C<?=v155e($r['etapa']+1)?></button></form><?php endif;?><details><summary>Acciones / detalle</summary><div class="scroll"><table><thead><tr><th>Equipo</th><th>C1</th><th>C2</th><th>C3</th></tr></thead><tbody><?php foreach($s['teams'] as $t):?><tr><td><?=v155e($t['nombre'].' · '.$t['area'])?></td><?php foreach([1,2,3] as $n):?><td><?=v155e($r['capturas'][$n][$t['id']]['fisico']??($n===1&&$t['cerrado_en']?'0':'—'))?></td><?php endforeach;?></tr><?php endforeach;?></tbody></table></div>
+<?php if($r['motivo']):?><p><?=v155e($r['motivo'])?></p><?php endif;if($writable||$canRequest):if($writable&&$r['estado']==='IDENTIFICAR'&&$type==='FARMACIA'):?><form method="post"><?php v155hidden('identificar',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id'],'referencia'=>0]);?><label>ID de referencia correcta (dejar vacío solo si comprobaste que no tiene saldo en WinCaja)<input type="number" name="destino" min="1"></label><?php v155text('motivo','Evidencia de identificación');?><button>Identificar hallazgo</button></form><?php elseif($canRequest&&$s['closed']&&$r['estado']==='CUADRADO'&&$r['etapa']<3&&!$r['motivo']):?><form method="post"><?php v155hidden('solicitar',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id']]);?><button class="secondary" onclick="return confirm('¿Solicitar una reverificación a todos los equipos correspondientes?')">Reverificar · Conteo <?=v155e($r['etapa']+1)?></button></form><?php elseif($canRequest&&$r['estado']==='CONFIRMAR DIFERENCIA'):?><form method="post"><?php v155hidden('confirmar_final166',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id'],'confirmar'=>1]);?><button class="danger">Confirmar <?= $r['dif']<0?'faltante':'sobrante'?> definitivo</button></form><?php endif;if($writable&&$s['closed']&&!$r['pendiente']&&$r['referencia']!==null):?><details><summary>Conciliar movimientos (administrador)</summary><form method="post"><?php v155hidden('ajustar',['j'=>$j,'tipo'=>$type,'ref'=>$r['ref_id']]);?><label>Área<select name="area"><?php foreach($type==='BODEGA'?['BODEGA']:($tuxtlaGeneral?EquiposInventarioV155::ROLES:['MOSTRADOR','PIQUEO','ALMACEN']) as $a):?><option><?=v155e($a)?></option><?php endforeach;?></select></label><label>Neto (entradas +, salidas −) acumulado desde corte al conteo vigente<input type="number" name="neto" required step="1"></label><?php v155text('motivo','Folios, fechas y evidencia');?><button>Guardar conciliación</button></form><?php foreach($r['ajustes'][$r['etapa']]??[] as $a):?><p><?=v155e($a['area'].' · Neto '.$a['neto'].' · '.$a['motivo'])?></p><?php endforeach;?></details><?php endif;endif;?>
 </details></td></tr><?php endforeach;?></tbody></table></div><?php if(!$rows):?><p>No hay productos para este filtro.</p><?php endif;?>
 <nav class="nav"><?php if($page>1):?><a class="btn secondary" href="<?=v155url(['j'=>$j,'tipo'=>$type,'f'=>$filter,'q'=>$search,'p'=>$page-1])?>#panelAvance163">Anterior</a><?php endif;if($page*35<count($rows)):?><a class="btn secondary" href="<?=v155url(['j'=>$j,'tipo'=>$type,'f'=>$filter,'q'=>$search,'p'=>$page+1])?>#panelAvance163">Siguiente</a><?php endif;?></nav></section>
 <?php if($type==='BODEGA'):?><section><h2>Hallazgos de bodega</h2><?php foreach($ctl->bodegaFindings($j) as $h):?><article><b><?=v155e($h['codigo'].' · '.$h['descripcion'])?></b><p><?=v155e($h['equipo'].' · '.$h['fisico'].' piezas')?></p><?php if($h['vinculado_ref']):?><p>Vinculado a ID <?=v155e($h['vinculado_ref'])?></p><?php elseif($writable):?><form method="post"><?php v155hidden('vincular_bodega',['j'=>$j,'tipo'=>'BODEGA','hallazgo'=>$h['id']]);?><label>ID de referencia / ubicación comprobada<input type="number" name="destino" required min="1"></label><?php v155text('motivo','Evidencia de identificación');?><button>Vincular hallazgo</button></form><?php endif;?></article><?php endforeach;?><p class="note">Los hallazgos fuera de la referencia congelada de bodega bloquean el cierre hasta identificar la ubicación de referencia. No se inventa una existencia.</p></section><?php endif;?>
