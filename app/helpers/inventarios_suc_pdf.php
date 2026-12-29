@@ -71,9 +71,16 @@ final class GydInventarioPdf {
             $regular=0;$last=0;$sum=0;
             for($k=$i;$k<$n;$k++){$sum+=$prepared[$k]['h'];if($this->y+$sum>self::BODY_END)break;$regular++;if($this->y+$sum<=self::FINAL_END)$last++;}
             $remaining=$n-$i;
-            if($final&&$remaining<=$last)$take=$remaining;
-            elseif($final&&$remaining<=$regular)$take=max(1,$remaining-min(11,$remaining-1));
-            else {$take=$regular;if($final&&$remaining-$take===1&&$take>10)$take-=10;}
+            if($final&&$remaining<=$last){
+                $take=$remaining;
+            }elseif($final&&$remaining<=$regular){
+                $take=max(1,$remaining-3);
+            }else{
+                $take=$regular;
+                if($final&&$remaining-$take===1&&$take>3){
+                    $take-=2;
+                }
+            }
             if($take<=0)throw new RuntimeException('Observación excede el espacio disponible.');
             $end=$i+$take;
             while($i<$end){$r=$prepared[$i++];$draw($r['cells'],$r['h'],false,$r['lines']);}
@@ -81,7 +88,7 @@ final class GydInventarioPdf {
         }
         $this->y+=2;
     }
-    public function signatures():void {foreach(['GERENTE DE SUCURSAL','JEFE DE INVENTARIOS','GERENCIA ADMINISTRATIVA','AUXILIAR DE INVENTARIOS'] as $i=>$role){$x=($i%2)*277.5+35;$y=$this->y+16+intdiv($i,2)*30;$this->line($x,$y,$x+247,$y);$this->text($x+123.5-strlen($this->enc($role))*7.5*.26,$y+12,$role,7.5,true,'0 0 0');}}
+    public function signatures():void {if($this->y+64>self::BODY_END)$this->newPage();foreach(['GERENTE DE SUCURSAL','JEFE DE INVENTARIOS','GERENCIA ADMINISTRATIVA','AUXILIAR DE INVENTARIOS'] as $i=>$role){$x=($i%2)*277.5+35;$y=$this->y+16+intdiv($i,2)*30;$this->line($x,$y,$x+247,$y);$this->text($x+123.5-strlen($this->enc($role))*7.5*.26,$y+12,$role,7.5,true,'0 0 0');}}
     public function __construct(string $scope,bool $sim,string $meta){$this->scope=$scope;$this->sim=$sim;$this->meta=$meta; $file=dirname(__DIR__,2).'/public/assets/img/principal2.png';if(is_file($file)&&function_exists('imagecreatefrompng')){try{$src=@imagecreatefrompng($file);if($src){$this->logoW=imagesx($src);$this->logoH=imagesy($src);$im=imagecreatetruecolor($this->logoW,$this->logoH);imagefill($im,0,0,imagecolorallocate($im,255,255,255));imagealphablending($im,true);imagecopy($im,$src,0,0,0,0,$this->logoW,$this->logoH);ob_start();imagejpeg($im,null,88);$this->logo=ob_get_clean()?:null;imagedestroy($im);imagedestroy($src);}}catch(Throwable $e){$this->logo=null;}}if($this->logo===null&&is_file(__DIR__.'/inventarios_suc_logo.jpg')){$fallback=__DIR__.'/inventarios_suc_logo.jpg';$size=getimagesize($fallback);if($size&&$size[2]===IMAGETYPE_JPEG){$this->logoW=$size[0];$this->logoH=$size[1];$this->logo=file_get_contents($fallback)?:null;}}$this->newPage(); }
     public function bytes():string {if($this->stream!==''){$this->signatures();$this->pages[]=gzcompress($this->stream,6);$this->stream='';}$n=count($this->pages);$objects=[1=>'<< /Type /Catalog /Pages 2 0 R >>',2=>'',3=>'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',4=>'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];$logoId=5+$n*2;if($this->logo!==null)$objects[$logoId]='<< /Type /XObject /Subtype /Image /Width '.$this->logoW.' /Height '.$this->logoH.' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '.strlen($this->logo)." >>\nstream\n".$this->logo."\nendstream";$kids=[];foreach($this->pages as $i=>$page){$this->stream=gzuncompress($page);$this->line(20,818,575.28,818);$this->text(20,831,$this->sim?'G&D | SIMULACIÓN - SIN VALIDEZ OPERATIVA':'G&D | CONTROL DE INVENTARIOS',7.5);$this->text(510,831,'Hoja '.($i+1).' de '.$n,8);$p=5+$i*2;$c=$p+1;$kids[]="$p 0 R";$objects[$p]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> '.($this->logo!==null?'/XObject << /Logo '.$logoId.' 0 R >>':'').' >> /Contents '.$c.' 0 R >>';$compressed=gzcompress($this->stream,6);$objects[$c]='<< /Filter /FlateDecode /Length '.strlen($compressed)." >>\nstream\n".$compressed."\nendstream";}$objects[2]='<< /Type /Pages /Count '.$n.' /Kids ['.implode(' ',$kids).'] >>';ksort($objects);$pdf="%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";$offset=[0];foreach($objects as $i=>$o){$offset[$i]=strlen($pdf);$pdf.="$i 0 obj\n$o\nendobj\n";}$xref=strlen($pdf);$pdf.="xref\n0 ".count($offset)."\n0000000000 65535 f \n";for($i=1;$i<count($offset);$i++)$pdf.=sprintf('%010d 00000 n ', $offset[$i])."\n";return $pdf.'trailer << /Size '.count($offset)." /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n"; }
 }
@@ -106,13 +113,38 @@ function gydInvNotes(array $r,string $prefix=''):array{
  elseif($d!==null&&$d>0&&in_array($state,['PENDIENTE','POR VERIFICAR'],true))$label='SOBRANTE PROVISIONAL: '.gydInvNum($d).' PZAS.';
  elseif($state==='PENDIENTE')$label='PENDIENTE DE CONTEO / CIERRE';
  else $label=$state;
+ $autoFinal=false;
+
+ if($dif!==null&&$mot!==''){
+  $autoFinal=(bool)preg_match(
+   '/^(?:(?:FALTANTE|SOBRANTE) DEFINITIVO EN CONTEO [123]\s*·\s*)?(?:FALTANTE DEFINITIVO|SOBRANTE DEFINITIVO|CUADRADO CONFIRMADO)\s*-\s*CONFIRMADO EN CONTEO ([123])$/u',
+   $mot,$m
+  );
+ }
+
+ if($autoFinal){
+  $stage=(int)$m[1];
+  if((int)$dif<0){
+   $label='FALTANTE DEFINITIVO C'.$stage.': '.gydInvNum(abs((int)$dif)).' PZAS.';
+  }elseif((int)$dif>0){
+   $label='SOBRANTE DEFINITIVO C'.$stage.': '.gydInvNum((int)$dif).' PZAS.';
+  }else{
+   $label='CUADRADO EN C'.$stage;
+  }
+ }
+
  if($label!=='')$n[]=$prefix.$label;
  if(($r['referencia']??null)===null)$n[]=$prefix.'Referencia pendiente de identificar';
  if($dif===null&&$pre!==null&&$state!=='CERO SIN HALLAZGO'&&$state!=='CERO NO OBLIGATORIO')$n[]=$prefix.'Dif. preliminar: '.gydInvDiff($pre);
  if(!empty($r['neto']))$n[]=$prefix.'Mov. neto: '.gydInvDiff($r['neto']);
- if($mot!==''&&$mot!==$label&&!str_starts_with($label,$mot.' | ')&&!str_starts_with($mot,'FALTANTE PROVISIONAL'))$n[]=$prefix.$mot;
+ if(!$autoFinal&&$mot!==''&&$mot!==$label&&!str_starts_with($label,$mot.' | ')&&!str_starts_with($mot,'FALTANTE PROVISIONAL'))$n[]=$prefix.$mot;
  if(!empty($r['hallazgo_motivo']))$n[]=$prefix.$r['hallazgo_motivo'];
- foreach($r['capturas']??[] as $a=>$c)if(!empty($c['nota']))$n[]=$prefix.$a.': '.$c['nota'];
+ foreach($r['capturas']??[] as $a=>$c){
+  if(empty($c['nota']))continue;
+  $nota=trim((string)$c['nota']);
+  $nota=preg_replace('/^CONSOLIDADO POR EQUIPOS\s*·\s*CONTEO [123](?:\s*·\s*)?/u','',$nota);
+  if($nota!=='')$n[]=$prefix.$a.': '.$nota;
+ }
  return array_values(array_unique($n));
 }
 function gydInvAreaCount(?array $r,string $area,array $closed){if($r===null)return null;return $r['capturas'][$area]['fisico']??(!empty($closed[$area])?0:null);}

@@ -30,17 +30,121 @@ final class EquiposInventarioV155 {
  public function hidalgoMode(int $j):?array{$this->reportsOnly();return gyd164bMeta($this->db,$j);}
  public function tuxtlaMode(int $j):?array{$this->reportsOnly();return gyd164bTuxtla($this->db,$j);}
  public function hidalgoPreview(int $j):array{$this->adminOnly();$r=$this->journey($j);if((int)$r['sucursal_id']!==3||$this->mode($j))throw new DomainException('Precarga disponible solo antes de habilitar una jornada nueva de Ciudad Hidalgo.');return gyd164bPlan(gyd164bImportRows($this->db,$j),gyd164bStock($this->db));}
- private function freezeHidalgo164b(int $j,bool $confirm,string $fingerprint):void{
+ private function freezeHidalgo164b(int $j,bool $confirm,string $fingerprint,array $decisiones=[]):void{
   if(!$confirm)throw new DomainException('Confirma referencia GENERAL WinCaja y corte operativo de Bodega sin movimientos intermedios.');
   if(gyd164bMeta($this->db,$j)||$this->q('SELECT 1 FROM gyd_v155_equipos WHERE jornada_id=? LIMIT 1',[$j])->fetchColumn())throw new DomainException('No se cambia la modalidad de jornadas con equipos o precarga anterior.');
   $cut=$this->one('SELECT i.corte, NOW() corte_bodega FROM inventarios_suc_jornadas j JOIN inventarios_suc_importaciones i ON i.id=j.importacion_id WHERE j.id=?',[$j]);
   if(!$cut||!$cut['corte']||strtotime($cut['corte'])>strtotime($cut['corte_bodega']))throw new DomainException('Fecha de corte WinCaja inválida o futura.');
   $p=gyd164bPlan(gyd164bImportRows($this->db,$j),gyd164bStock($this->db));if(!preg_match('/^[a-f0-9]{64}$/D',$fingerprint)||!hash_equals($p['huella'],$fingerprint))throw new DomainException('Las existencias o referencias cambiaron desde la vista previa. Actualiza y confirma de nuevo.');if(!$p['corte_bodega']||strtotime($cut['corte'])>strtotime($p['corte_bodega']))throw new DomainException('Corte de Bodega inválido.');$cut['corte_bodega']=$p['corte_bodega'];
+  foreach($p['incidencias']??[] as $pid=>$inc){
+
+   $decision=trim((string)($decisiones[$pid]??''));
+
+   if($decision===''){
+    throw new DomainException(
+     'Resuelve primero la incidencia '.$inc['codigo']
+    );
+   }
+
+   $codigo=$inc['barras']?:$inc['codigo'];
+
+   if($codigo===''){
+    throw new DomainException('Producto sin codigo identificable.');
+   }
+
+   if($decision==='CERO'){
+
+    foreach($p['map'] as $existente){
+     if(
+      in_array($codigo,[$existente['codigo'],$existente['barras']],true)||
+      ($inc['codigo']!==''&&in_array(
+       $inc['codigo'],[$existente['codigo'],$existente['barras']],true
+      ))
+     ){
+      throw new DomainException(
+       'Ya existe una referencia para '.$codigo.'. Utiliza la vinculacion.'
+      );
+     }
+    }
+
+    $this->q(
+     'INSERT INTO inventarios_suc_farmacia_hallazgos(jornada_id,codigo,descripcion,creado_por) VALUES(?,?,?,?)',
+     [$j,$codigo,$inc['descripcion'],$this->u['nombre']]
+    );
+
+    $ref=(int)$this->db->lastInsertId();
+
+    if($ref<1000000000000){
+     throw new DomainException('Rango de hallazgos incompatible.');
+    }
+
+    $motivo='BODEGA PRECARGADA: administrador confirma referencia WinCaja cero.';
+
+    $this->q(
+     "UPDATE inventarios_suc_farmacia_hallazgos SET estado='CONFIRMADO',referencia_confirmada=0,motivo=?,resuelto_por=?,resuelto_en=NOW() WHERE id=?",
+     [$motivo,$this->u['nombre'],$ref]
+    );
+
+    $p['map'][$ref]=[
+     'ref_id'=>$ref,
+     'producto_id'=>(int)$pid,
+     'wincaja'=>0,
+     'bodega'=>(int)$inc['piezas'],
+     'codigo'=>$codigo,
+     'barras'=>$codigo,
+     'descripcion'=>$inc['descripcion']
+    ];
+
+   }else{
+
+    $matches=[];
+
+    foreach($p['map'] as $rid=>$existente){
+     if(in_array($decision,[$existente['codigo'],$existente['barras']],true)){
+      $matches[]=$rid;
+     }
+    }
+
+    if(count($matches)!==1){
+     throw new DomainException(
+      'El codigo WinCaja indicado no existe o es ambiguo: '.$decision
+     );
+    }
+
+    $ref=$matches[0];
+
+    if((int)$p['map'][$ref]['bodega']!==0){
+     throw new DomainException(
+      'La referencia de destino ya tiene Bodega asignada. Revisa duplicidad.'
+     );
+    }
+
+    $p['map'][$ref]['bodega']=(int)$inc['piezas'];
+   }
+
+   $this->event($j,'RESOLVER_PRECARGA_BODEGA',[
+    'tipo'=>'FARMACIA',
+    'ref'=>$ref,
+    'codigo'=>$inc['codigo'],
+    'descripcion'=>$inc['descripcion'],
+    'producto_id'=>$pid,
+    'fisico'=>$inc['piezas'],
+    'motivo'=>$decision==='CERO'?'Referencia WinCaja cero':'Vinculacion administrativa: '.$decision
+   ]);
+  }
+
+  if(array_sum(array_column($p['map'],'bodega'))!==$p['piezas']){
+   throw new DomainException('La precarga no conserva todas las piezas.');
+  }
+
+  $p['referencias']=count($p['map']);
+  $p['negativos']=count(array_filter($p['map'],fn($x)=>$x['bodega']>$x['wincaja']));
+
   $this->q('INSERT INTO gyd_v164b_hidalgo(jornada_id,corte_wincaja,corte_bodega,usuario_id,origen,filas,piezas) VALUES(?,?,?,?,?,?,?)',[$j,$cut['corte'],$cut['corte_bodega'],$this->u['id'],$p['origen'],$p['filas'],$p['piezas']]);
   $st=$this->db->prepare('INSERT INTO gyd_v164b_saldos(jornada_id,ref_id,producto_id,wincaja,bodega,codigo,barras,descripcion) VALUES(?,?,?,?,?,?,?,?)');foreach($p['map'] as $m)$st->execute([$j,$m['ref_id'],$m['producto_id'],$m['wincaja'],$m['bodega'],$m['codigo'],$m['barras'],$m['descripcion']]);
   $data=['origen'=>$p['origen'],'corte_wincaja'=>$cut['corte'],'corte_bodega'=>$cut['corte_bodega'],'filas'=>$p['filas'],'piezas'=>$p['piezas'],'referencias'=>$p['referencias'],'negativos'=>$p['negativos'],'corte_confirmado'=>true];$this->event($j,'PRECARGA_BODEGA_HIDALGO',$data);$this->audit($j,'PRECARGA_BODEGA_HIDALGO',$data);
  }
- public function enable(int $j,bool $confirmGeneral=false,string $fingerprint=''):void{$this->adminOnly();$this->tx(function()use($j,$confirmGeneral,$fingerprint){$r=$this->journey($j,true);if($this->mode($j))throw new DomainException('Modo por equipos ya habilitado.');$this->clean($j);$bid=(int)$r['sucursal_id'];$modalidad='FISICO';if($bid===3){$this->freezeHidalgo164b($j,$confirmGeneral,$fingerprint);$modalidad='BODEGA_PRECARGADA';}elseif($bid===4){if(!$confirmGeneral)throw new DomainException('Confirma que la referencia WinCaja de Tuxtla es GENERAL, incluye las cuatro áreas.');$refs=gyd164bImportRows($this->db,$j);if(!$refs)throw new DomainException('Faltan referencias WinCaja aprobadas.');foreach($refs as $ref)gyd164bInt($ref['referencia']??null,(string)$ref['articulo']);$this->q('INSERT INTO gyd_v164b_tuxtla(jornada_id,usuario_id) VALUES(?,?)',[$j,$this->u['id']]);$modalidad='GENERAL_FISICO_TUXTLA';$this->event($j,'GENERAL_FISICO_TUXTLA',['referencias'=>count($refs),'origen'=>'WINCAJA_GENERAL','sin_precarga'=>true]);$this->audit($j,'GENERAL_FISICO_TUXTLA',['referencias'=>count($refs),'sin_precarga'=>true]);}elseif($bid>=3&&!$this->q('SELECT 1 FROM inventarios_suc_bodega_ref WHERE jornada_id=? LIMIT 1',[$j])->fetchColumn())throw new DomainException('Congela primero la referencia de BODEGA desde el módulo V15.4.');$this->q('INSERT INTO gyd_v155_jornadas(jornada_id,creado_por) VALUES(?,?)',[$j,$this->u['id']]);$this->event($j,'HABILITAR',['modalidad'=>$modalidad]);});}
+ public function enable(int $j,bool $confirmGeneral=false,string $fingerprint='',array $decisiones=[]):void{$this->adminOnly();$this->tx(function()use($j,$confirmGeneral,$fingerprint,$decisiones){$r=$this->journey($j,true);if($this->mode($j))throw new DomainException('Modo por equipos ya habilitado.');$this->clean($j);$bid=(int)$r['sucursal_id'];$modalidad='FISICO';if($bid===3){$this->freezeHidalgo164b($j,$confirmGeneral,$fingerprint,$decisiones);$modalidad='BODEGA_PRECARGADA';}elseif($bid===4){if(!$confirmGeneral)throw new DomainException('Confirma que la referencia WinCaja de Tuxtla es GENERAL, incluye las cuatro áreas.');$refs=gyd164bImportRows($this->db,$j);if(!$refs)throw new DomainException('Faltan referencias WinCaja aprobadas.');foreach($refs as $ref)gyd164bInt($ref['referencia']??null,(string)$ref['articulo']);$this->q('INSERT INTO gyd_v164b_tuxtla(jornada_id,usuario_id) VALUES(?,?)',[$j,$this->u['id']]);$modalidad='GENERAL_FISICO_TUXTLA';$this->event($j,'GENERAL_FISICO_TUXTLA',['referencias'=>count($refs),'origen'=>'WINCAJA_GENERAL','sin_precarga'=>true]);$this->audit($j,'GENERAL_FISICO_TUXTLA',['referencias'=>count($refs),'sin_precarga'=>true]);}elseif($bid>=3&&!$this->q('SELECT 1 FROM inventarios_suc_bodega_ref WHERE jornada_id=? LIMIT 1',[$j])->fetchColumn())throw new DomainException('Congela primero la referencia de BODEGA desde el módulo V15.4.');$this->q('INSERT INTO gyd_v155_jornadas(jornada_id,creado_por) VALUES(?,?)',[$j,$this->u['id']]);$this->event($j,'HABILITAR',['modalidad'=>$modalidad]);});}
  public function users():array{$this->adminOnly();return $this->rows("SELECT id,nombre,rol FROM usuarios WHERE estado=1 AND rol IN ('MOSTRADOR','PIQUEO','ALMACEN','BODEGA','ADMINISTRADOR','GERENTE','ENCARGADO','INVENTARIOS') ORDER BY nombre");}
  public function teams(int $j):array{$this->reportsOnly();return $this->teamRows($j);}
  private function teamRows(int $j,?string $type=null):array{$tuxtla=$type!==null&&gyd164bTuxtla($this->db,$j)!==null;$filter=$type===null?'':($type==='BODEGA'?($tuxtla?' AND 1=0':" AND e.area='BODEGA'"):($tuxtla?'':" AND e.area<>'BODEGA'"));return $this->rows('SELECT e.*,u.estado,u.rol rol_actual,u.nombre lider_actual FROM gyd_v155_equipos e LEFT JOIN usuarios u ON u.id=e.usuario_id WHERE e.jornada_id=?'.$filter.' ORDER BY e.area,e.nombre,e.id',[$j]);}
