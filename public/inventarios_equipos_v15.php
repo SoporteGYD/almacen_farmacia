@@ -11,7 +11,118 @@ function v155url(array $p=[]):string{return 'inventarios_equipos_v15.php'.($p?'?
 function v155hidden(string $action,array $data=[]):void{foreach(['csrf'=>$_SESSION['v155_csrf'],'accion'=>$action]+$data as $k=>$v)echo '<input type="hidden" name="'.v155e($k).'" value="'.v155e($v).'">';}
 function v155text(string $name,string $placeholder='Motivo / evidencia'):void{echo '<label>'.v155e($placeholder).'<textarea name="'.v155e($name).'" required minlength="8" maxlength="2000"></textarea></label>';}
 function v155csv($out,array $row):void{foreach($row as &$v)if(is_string($v)&&preg_match('/^[=+\-@\t\r]/',$v))$v="'".$v;unset($v);fputcsv($out,$row,';','"','');}
-function v155summary(EquiposInventarioV155 $ctl):array{$out=[];foreach($ctl->journeys() as $j){if(!$j['activa']||!$j['iniciado']||$j['publicado_en']||$j['cancelado_en'])continue;foreach(['FARMACIA','BODEGA'] as $type){$s=$ctl->report((int)$j['id'],$type);if(!$s['teams'])continue;$count=['faltantes'=>0,'sobrantes'=>0,'esperando'=>0,'identificar'=>0,'confirmar'=>0];foreach($s['rows'] as $r){if($r['estado']==='IDENTIFICAR')$count['identificar']++;elseif($r['pendiente']&&$s['closed'])$count['esperando']++;elseif(str_starts_with($r['estado'],'SOLICITAR CONTEO '))$count[$r['dif']<0?'faltantes':'sobrantes']++;elseif($r['estado']==='CONFIRMAR DIFERENCIA')$count['confirmar']++;}if($type==='BODEGA')$count['identificar']+=count(array_filter($ctl->bodegaFindings((int)$j['id']),fn($h)=>$h['vinculado_ref']===null));$out[]=['j'=>(int)$j['id'],'sucursal'=>$j['sucursal'],'tipo'=>$type,'equipos'=>count($s['teams']),'cerrados'=>count(array_filter($s['teams'],fn($t)=>$t['cerrado_en']))]+$count;}}return $out;}
+/** V15.6.13: monitor general de lectura, sin consultas SQL adicionales. */
+function gyd1613coverage(array $s):array{
+ $total=0;
+ $captured=0;
+ $complete=0;
+ $teams=$s['teams'];
+ foreach($s['rows'] as $r){
+  if($r['referencia']===null)continue;
+  $total++;
+  $has=false;
+  $done=count($teams)>0;
+  foreach($teams as $t){
+   $cap=$r['capturas'][1][$t['id']]??null;
+   if($cap!==null)$has=true;
+   if($cap===null&&empty($t['cerrado_en']))$done=false;
+  }
+  if($has)$captured++;
+  if($done)$complete++;
+ }
+ return [
+  'c1_total1613'=>$total,
+  'c1_captured1613'=>$captured,
+  'c1_complete1613'=>$complete
+ ];
+}
+
+function gyd1613bar(string $label,int $done,int $total,string $color):void{
+ $pct=$total>0?min(100,max(0,100*$done/$total)):0;
+ echo '<div style="margin-top:14px">';
+ echo '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px">';
+ echo '<span style="font-size:13px;font-weight:600">'.v155e($label).'</span>';
+ echo '<strong style="font-size:20px;color:'.$color.'">'.v155e(gyd163pct($done,$total)).'</strong>';
+ echo '</div>';
+ echo '<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'.round($pct,1).'" style="height:14px;background:#e2e8f0;border-radius:8px;overflow:hidden">';
+ echo '<div style="height:100%;width:'.$pct.'%;background:'.$color.';border-radius:8px"></div>';
+ echo '</div>';
+ echo '<div style="font-size:12px;color:#475569;margin-top:6px">'.number_format($done).' / '.number_format($total).' referencias</div>';
+ echo '</div>';
+}
+
+function gyd1613monitor(array $summary):void{
+ $branches=[];
+ foreach($summary as $r){
+  $id=(int)$r['j'];
+  if(!isset($branches[$id])){
+   $branches[$id]=[
+    'j'=>$id,
+    'sucursal'=>$r['sucursal'],
+    'total'=>0,
+    'captured'=>0,
+    'complete'=>0,
+    'teams'=>0,
+    'closed'=>0,
+    'tipo'=>$r['tipo']
+   ];
+  }
+  $branches[$id]['total']+=(int)($r['c1_total1613']??0);
+  $branches[$id]['captured']+=(int)($r['c1_captured1613']??0);
+  $branches[$id]['complete']+=(int)($r['c1_complete1613']??0);
+  $branches[$id]['teams']+=(int)$r['equipos'];
+  $branches[$id]['closed']+=(int)$r['cerrados'];
+  if($r['tipo']==='FARMACIA')$branches[$id]['tipo']='FARMACIA';
+ }
+
+ uasort($branches,function($a,$b){
+  $pa=$a['total']?$a['captured']/$a['total']:0;
+  $pb=$b['total']?$b['captured']/$b['total']:0;
+  return ($pb<=>$pa)?:strcmp($a['sucursal'],$b['sucursal']);
+ });
+
+ echo '<section style="margin-bottom:20px">';
+ echo '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">';
+ echo '<h2 style="margin:0">Monitor general de avance por sucursal</h2>';
+ echo '<a class="btn secondary" href="'.v155e(v155url()).'">Actualizar avance</a>';
+ echo '</div>';
+ echo '<p style="color:#64748b">Conteo 1 - Ordenado por cobertura de captura. Actualizacion manual.</p>';
+
+ if(!$branches){
+  echo '<p>No existen jornadas activas de conteo.</p></section>';
+  return;
+ }
+
+ echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px">';
+
+ $position=0;
+
+ foreach($branches as $r){
+  $position++;
+  echo '<article style="border:1px solid #dbe4ed;border-radius:12px;background:#fff;padding:18px;box-sizing:border-box">';
+  echo '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">';
+  echo '<div><div style="font-size:11px;color:#64748b;font-weight:600">POSICION '.$position.'</div>';
+  echo '<h3 style="font-size:19px;margin:5px 0">'.v155e($r['sucursal']).'</h3>';
+  echo '<div style="font-size:12px;color:#475569">Jornada #'.$r['j'].' - '.number_format($r['total']).' referencias</div></div>';
+  echo '<span class="tag">C1</span></div>';
+
+  gyd1613bar('Referencias con captura',$r['captured'],$r['total'],'#2563a6');
+  gyd1613bar('Referencias completas',$r['complete'],$r['total'],'#23845d');
+
+  echo '<div style="display:flex;justify-content:space-between;gap:10px;margin:16px 0;padding:10px;background:#f1f5f9;border-radius:8px">';
+  echo '<span>Sesiones finalizadas</span><b>'.$r['closed'].' / '.$r['teams'].'</b>';
+  echo '</div>';
+
+  echo '<a class="btn secondary" href="'.v155e(v155url(['j'=>$r['j'],'tipo'=>$r['tipo']])).'">Consultar jornada</a>';
+  echo '</article>';
+ }
+
+ echo '</div>';
+ echo '<p class="note" style="margin-top:16px">La cobertura cuenta cada referencia capturada una sola vez dentro de su tipo de inventario. Las referencias completas conservan el criterio de todas las sesiones. El porcentaje no equivale al recorrido fisico ni garantiza que el producto este cuadrado. La Bodega precargada de Hidalgo no se considera captura fisica de C1.</p>';
+ echo '</section>';
+}
+
+function v155summary(EquiposInventarioV155 $ctl,bool $avance1613=false):array{$out=[];foreach($ctl->journeys() as $j){if(!$j['activa']||!$j['iniciado']||$j['publicado_en']||$j['cancelado_en'])continue;foreach(['FARMACIA','BODEGA'] as $type){$s=$ctl->report((int)$j['id'],$type);if(!$s['teams'])continue;$avance=[];if($avance1613)$avance=gyd1613coverage($s);$count=['faltantes'=>0,'sobrantes'=>0,'esperando'=>0,'identificar'=>0,'confirmar'=>0];foreach($s['rows'] as $r){if($r['estado']==='IDENTIFICAR')$count['identificar']++;elseif($r['pendiente']&&$s['closed'])$count['esperando']++;elseif(str_starts_with($r['estado'],'SOLICITAR CONTEO '))$count[$r['dif']<0?'faltantes':'sobrantes']++;elseif($r['estado']==='CONFIRMAR DIFERENCIA')$count['confirmar']++;}if($type==='BODEGA')$count['identificar']+=count(array_filter($ctl->bodegaFindings((int)$j['id']),fn($h)=>$h['vinculado_ref']===null));$out[]=['j'=>(int)$j['id'],'sucursal'=>$j['sucursal'],'tipo'=>$type,'equipos'=>count($s['teams']),'cerrados'=>count(array_filter($s['teams'],fn($t)=>$t['cerrado_en']))]+$count+$avance;}}return $out;}
 $_SESSION['v155_csrf']??=bin2hex(random_bytes(32));$team=max(0,(int)($_GET['equipo']??0));$j=max(0,(int)($_GET['j']??0));$type=(string)($_GET['tipo']??'FARMACIA');if(!in_array($type,['FARMACIA','BODEGA'],true))$type='FARMACIA';$err='';$msg=(string)($_SESSION['v155_msg']??'');unset($_SESSION['v155_msg']);
 try{
  $db=(new Database())->connect();$db->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);$session=currentUser();$st=$db->prepare('SELECT id,nombre,rol,estado,usuario FROM usuarios WHERE id=?');$st->execute([$session['id']]);$u=$st->fetch(PDO::FETCH_ASSOC);if(!$u||!(int)$u['estado']||$u['rol']!==$session['rol']||!in_array($u['rol'],array_merge(EquiposInventarioV155::ROLES,EquiposInventarioV155::EXISTENTES),true)){http_response_code(403);exit('Cuenta no autorizada. Cierra sesión y consulta al administrador.');}if($u['usuario']==='CDH09'){try{require __DIR__.'/../app/views/inventarios/bodega_hidalgo_v169.php';}catch(Throwable $e){error_log('Bodega169: '.$e->getMessage());http_response_code(503);echo 'No se pudo consultar Bodega. Contacta al administrador.';}exit;}
@@ -142,7 +253,7 @@ $page168=max(1,min(max(1,(int)ceil(count($board168)/25)),(int)($_GET['p168']??1)
 <?php foreach([2,3] as $stage164):$ds164=array_values(array_filter($drafts164,fn($d)=>(int)$d['etapa']===$stage164));$np164=count(array_filter($allPending164,fn($d)=>(int)$d['etapa']===$stage164));if(!$np164&&!$ds164)continue;?><section id="borradores164-<?=$stage164?>"><h2>Capturas provisionales · Conteo <?=$stage164?></h2><p><b><?=count($ds164)?> / <?=$np164?></b> productos por enviar · <?=number_format(array_sum(array_column($ds164,'fisico')))?> piezas provisionales.</p><p class="note">Los borradores se conservan al cerrar el navegador. No sustituyen el resultado vigente hasta enviarlos. Elimina un borrador para volver a capturar el código. El producto permanece tomado por ti hasta que lo liberes o lo envíes.</p><div class="scroll"><table><thead><tr><th>Producto / código</th><th>Observación</th><th>Cantidad y acciones</th></tr></thead><tbody><?php foreach($ds164 as $d):?><tr><td><b><?=v155e($d['descripcion'])?></b><br><small><?=v155e($d['barras']?:$d['articulo'])?></small></td><td><?=v155e($d['observacion']?:'—')?></td><td><form method="post"><?php v155hidden('guardar_borrador164',['equipo'=>$team,'ref'=>$d['ref_id'],'etapa'=>$stage164,'version'=>$d['version']]);?><label>Cantidad<input name="fisico" type="number" min="0" max="999999999" required value="<?=v155e($d['fisico'])?>"></label><button class="secondary">Corregir</button></form><form method="post" onsubmit="return confirm('¿Eliminar esta captura provisional?')"><?php v155hidden('eliminar_borrador164',['equipo'=>$team,'ref'=>$d['ref_id'],'etapa'=>$stage164,'version'=>$d['version']]);?><button class="danger">Eliminar</button></form></td></tr><?php endforeach;?></tbody></table></div><?php if($np164>0&&count($ds164)===$np164):?><form method="post" onsubmit="return confirm('¿Enviar definitivamente todas las capturas pendientes de esta etapa?')"><?php v155hidden('enviar_borradores164',['equipo'=>$team,'etapa'=>$stage164]);?><label><input type="checkbox" name="confirmar" value="1" required>Confirmo que revisé todas las cantidades.</label><button>Finalizar y enviar Conteo <?=$stage164?></button></form><?php else:?><p class="warning">Completa todos tus productos tomados antes de enviar.</p><?php endif;?></section><?php endforeach;?><section id="historialCerradoV16"><h2>Capturas de mi sesión finalizada</h2><?php $hp=max(1,min(100000,(int)($_GET['hp']??1)));$hq=substr(trim((string)($_GET['hq']??'')),0,150);$hc=$ctl->myCaptures($team,$hp,$hq);$hs=$ctl->captureSummary($team);?><p><b><?=v155e($hs['productos'])?></b> productos · <b><?=v155e($hs['piezas'])?></b> piezas del Conteo 1. Solo consulta.</p><form method="get"><input type="hidden" name="equipo" value="<?=$team?>"><label>Filtrar capturas<input name="hq" value="<?=v155e($hq)?>"></label><button class="secondary">Filtrar</button></form><div class="scroll"><table><thead><tr><th>Producto / código</th><th>Piezas</th><th>Fecha</th></tr></thead><tbody><?php foreach(array_slice($hc,0,30) as $h):?><tr><td><?=v155e($h['descripcion'])?><br><small><?=v155e($h['barras']?:$h['articulo'])?></small></td><td><?=v155e($h['fisico'])?></td><td><?=v155e($h['actualizado'])?></td></tr><?php endforeach;?></tbody></table></div><?php if(!$hc):?><p>Sin capturas en esta página.</p><?php endif;if($hp>1):?><a class="btn secondary" href="<?=v155e(v155url(['equipo'=>$team,'hp'=>$hp-1,'hq'=>$hq]))?>#historialCerradoV16">Anterior</a><?php endif;if(count($hc)>30):?><a class="btn secondary" href="<?=v155e(v155url(['equipo'=>$team,'hp'=>$hp+1,'hq'=>$hq]))?>#historialCerradoV16">Siguiente</a><?php endif;?></section><?php endif;?>
 <?php elseif(!$viewReports||isset($_GET['mis'])):?><section><h1>Mis sesiones de conteo</h1><?php if($viewReports):?><a class="btn secondary" href="<?=v155url()?>">Regresar a supervisión</a><?php endif;?><p>Solo se muestran tus jornadas autorizadas.</p><?php $mine=$ctl->myTeams();foreach($mine as $t):?><article><h3><?=v155e($t['nombre'])?></h3><p><?=v155e($t['sucursal'].' · '.$t['area'].' · '.$t['jornada'])?></p><a class="btn" href="<?=v155url(['equipo'=>$t['id']])?>"><?= $t['cerrado_en']?'Ver conteo / abrir apoyo':($t['abierto_en']?'Continuar conteo':'Seleccionar área e iniciar')?></a></article><?php endforeach;if(!$mine):?><p>No tienes una jornada asignada. Solicita acceso al administrador.</p><?php endif;if(!esConteoEquipo($u)):?><a class="btn secondary" href="<?=v155e(paginaInicialUsuario($u))?>">Regresar a mis funciones habituales</a><?php endif;?></section>
 <?php else:?><section><nav class="nav"><a class="btn secondary" href="<?=v155url(['mis'=>1])?>">Mis sesiones</a><?php if($admin):?><a class="btn secondary" href="inventarios_sucursales.php">Importaciones y jornadas</a><a class="btn secondary" href="usuario.php">Crear / editar usuarios</a><?php endif;?><a class="btn secondary" href="dashboard_inventarios.php">Dashboard gerencial</a><a class="btn secondary" href="<?=v155url()?>">Todas las sucursales</a></nav><h1>Centro de equipos, diferencias y reconteos</h1><?php if($supervisor):?><p>Supervisión de las cuatro sucursales · Consulta de resultados, reportes, solicitud de Conteo 2 o 3 y confirmacion de diferencias definitivas. Las demás decisiones corresponden al administrador.</p><?php else:?><p>Selecciona una jornada nueva ya aprobada. Si tiene bodega, congela antes su referencia. No mezcles con capturas anteriores.</p><?php endif;?><form method="get"><label>Jornada<select name="j" required><option value="">Seleccionar</option><?php foreach($ctl->journeys() as $r):?><option value="<?=v155e($r['id'])?>" <?= $j===(int)$r['id']?'selected':''?>><?=v155e($r['sucursal'].' · '.$r['nombre'].' #'.$r['id'].($r['cancelado_en']?' CANCELADA':($r['publicado_en']?' CONSOLIDADA':'')))?></option><?php endforeach;?></select></label><button>Abrir jornada</button></form><?php foreach($ctl->myTeams() as $mine):?><a class="btn secondary" href="<?=v155url(['equipo'=>$mine['id']])?>">Capturar como <?=v155e($mine['nombre'])?></a><?php endforeach;?></section>
-<?php if(!$j):?><section><h2>Notificaciones por sucursal</h2><div class="grid"><?php foreach(v155summary($ctl) as $a):?><article><b><?=v155e($a['sucursal'].' · '.$a['tipo'])?></b><p>Equipos cerrados: <?=v155e($a['cerrados'].' / '.$a['equipos'])?></p><p class="red">Faltantes para reconteo: <?=v155e($a['faltantes'])?></p><p>Sobrantes para reconteo: <?=v155e($a['sobrantes'])?></p><p>Esperando respuestas: <?=v155e($a['esperando'])?><br>Identificación: <?=v155e($a['identificar'])?><br>Confirmar diferencias: <?=v155e($a['confirmar'])?></p><a class="btn" href="<?=v155url(['j'=>$a['j'],'tipo'=>$a['tipo']])?>">Consultar diferencias</a></article><?php endforeach;?></div><a class="btn secondary" href="<?=v155url()?>">Actualizar</a></section>
+<?php if(!$j):$summary1613=v155summary($ctl,true);gyd1613monitor($summary1613);?><section><h2>Notificaciones por sucursal</h2><div class="grid"><?php foreach($summary1613 as $a):?><article><b><?=v155e($a['sucursal'].' · '.$a['tipo'])?></b><p>Equipos cerrados: <?=v155e($a['cerrados'].' / '.$a['equipos'])?></p><p class="red">Faltantes para reconteo: <?=v155e($a['faltantes'])?></p><p>Sobrantes para reconteo: <?=v155e($a['sobrantes'])?></p><p>Esperando respuestas: <?=v155e($a['esperando'])?><br>Identificación: <?=v155e($a['identificar'])?><br>Confirmar diferencias: <?=v155e($a['confirmar'])?></p><a class="btn" href="<?=v155url(['j'=>$a['j'],'tipo'=>$a['tipo']])?>">Consultar diferencias</a></article><?php endforeach;?></div><a class="btn secondary" href="<?=v155url()?>">Actualizar</a></section>
 <?php else:$jj=$ctl->journey($j);$mode=$ctl->mode($j);$closed=!$jj['activa']||$jj['cerrado_en']||$jj['cancelado_en'];?><section><h2><?=v155e($jj['sucursal'].' · '.$jj['nombre'])?></h2><span class="tag"><?= $jj['cancelado_en']?'CANCELADA':($mode&&$mode['publicado_en']?'CONSOLIDADA':($closed?'CERRADA':($mode&&$mode['iniciado']?'EN PROCESO':'PREPARACIÓN')))?></span><?php if($admin&&!$mode&&!$closed):?><p>Habilita el conteo independiente por líder. Solo jornadas sin capturas anteriores.</p><?php if((int)$jj['sucursal_id']===3):$preview=null;$previewError='';try{$preview=$ctl->hidalgoPreview($j);}catch(DomainException $e){$previewError=$e->getMessage();}?><h3>Preparar Bodega de Ciudad Hidalgo</h3><p class="note">Se congelan las existencias del sistema de Bodega de Hidalgo. Solo Mostrador, Piqueo y Almacén de Farmacia realizarán conteo físico.</p><?php if($previewError):?><p class="error"><?=v155e($previewError)?></p><?php else:?><p><b><?=number_format($preview['piezas'])?> piezas de Bodega</b> · <?=number_format($preview['con_bodega'])?> productos con saldo · <?=number_format($preview['referencias'])?> referencias WinCaja.</p><p>Origen: <?=v155e($preview['origen'])?>. WinCaja general: <?=number_format($preview['wincaja'])?> piezas. Farmacia esperada: <?=number_format($preview['wincaja']-$preview['piezas'])?> piezas.</p><?php if($preview['negativos']):?><p class="warning"><?=$preview['negativos']?> referencias donde Bodega supera WinCaja. No se corregirán automáticamente; revisa su diferencia.</p><?php endif;?><form method="post"><?php v155hidden('habilitar',['j'=>$j,'huella_precarga'=>$preview['huella']]);?>
 <?php if(!empty($preview['incidencias'])):?>
 <section style="border:1px solid #e8b86b;padding:14px;border-radius:8px">
