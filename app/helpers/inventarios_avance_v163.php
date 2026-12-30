@@ -7,9 +7,20 @@ function gyd163progress(array $s):array{
  $teams=$s['teams'];$n=count($teams);$areas=[];$products=[];$stages=[1=>['done'=>0,'total'=>0],2=>['done'=>0,'total'=>0],3=>['done'=>0,'total'=>0]];$notify=0;$unknown=0;$reconciled=0;
  foreach($teams as $t)$areas[$t['area']]=['done'=>0,'total'=>0];
  foreach($s['rows'] as $r){$stage=1;foreach([2,3] as $k)if(isset($r['solicitudes'][$k]))$stage=$k;
-  $byStage=[];foreach([1,2,3] as $k){if($k!==1&&!isset($r['solicitudes'][$k]))continue;$a=[];$done=0;$pieces=0;foreach($teams as $t){$area=$t['area'];$a[$area]??=['done'=>0,'total'=>0,'pieces'=>0];$a[$area]['total']++;$cap=$r['capturas'][$k][$t['id']]??null;$resolved=$cap!==null||($k===1&&!empty($t['cerrado_en']));if($resolved){$a[$area]['done']++;$done++;}$q=(int)($cap['fisico']??0);$a[$area]['pieces']+=$q;$pieces+=$q;}$byStage[$k]=['done'=>$done,'total'=>$n,'pieces'=>$pieces,'areas'=>$a];}
+  $byStage=[];foreach([1,2,3] as $k){
+   if($k!==1&&!isset($r['solicitudes'][$k]))continue;
+   $exclusive=$k>1&&!empty($r['solicitudes'][$k]['por_area168']);$a=[];$done=0;$pieces=0;$expected=0;
+   foreach($teams as $t){$area=$t['area'];$a[$area]??=['done'=>0,'total'=>0,'pieces'=>0];
+    if(!$exclusive||!$a[$area]['total']){$a[$area]['total']++;$expected++;}
+    $cap=$r['capturas'][$k][$t['id']]??null;$resolved=$cap!==null||($k===1&&!empty($t['cerrado_en']));
+    if($resolved){$a[$area]['done']++;$done++;}$q=(int)($cap['fisico']??0);$a[$area]['pieces']+=$q;$pieces+=$q;
+   }
+   // Multiple responses in one exclusive area indicate inconsistent data, not completion.
+   if($exclusive){$done=0;foreach($a as &$m){if($m['done']!==1)$m['done']=0;$done+=$m['done'];}unset($m);}
+   $byStage[$k]=['done'=>$done,'total'=>$expected,'pieces'=>$pieces,'areas'=>$a,'exclusive'=>$exclusive];
+  }
   $valid=$r['referencia']!==null;$complete=$n>0&&$byStage[1]['done']===$n;
-  if($valid){foreach($byStage as $k=>$m){$stages[$k]['total']++;if($n&&$m['done']===$n)$stages[$k]['done']++;}foreach($byStage[1]['areas'] as $a=>$m){$areas[$a]['total']++;if($m['total']&&$m['done']===$m['total'])$areas[$a]['done']++;}if($s['closed']&&!$r['pendiente']&&($r['dif']===0||$r['motivo']))$reconciled++;}else $unknown++;
+  if($valid){foreach($byStage as $k=>$m){$stages[$k]['total']++;if($m['total']&&$m['done']===$m['total'])$stages[$k]['done']++;}foreach($byStage[1]['areas'] as $a=>$m){$areas[$a]['total']++;if($m['total']&&$m['done']===$m['total'])$areas[$a]['done']++;}if($s['closed']&&!$r['pendiente']&&($r['dif']===0||$r['motivo']))$reconciled++;}else $unknown++;
   $eligible=$s['closed']&&str_starts_with($r['estado'],'SOLICITAR CONTEO ');if($eligible)$notify++;
   $products[$r['ref_id']]=$byStage[$stage]+['stage'=>$stage,'c1'=>$byStage[1],'c1complete'=>$complete,'notify'=>$eligible];
  }
