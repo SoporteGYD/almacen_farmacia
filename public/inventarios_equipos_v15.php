@@ -16,6 +16,8 @@ function gyd1613coverage(array $s):array{
  $total=0;
  $captured=0;
  $complete=0;
+ $positiveTotal=0;
+ $positiveCaptured=0;
  $teams=$s['teams'];
  foreach($s['rows'] as $r){
   if($r['referencia']===null)continue;
@@ -29,11 +31,19 @@ function gyd1613coverage(array $s):array{
   }
   if($has)$captured++;
   if($done)$complete++;
+
+  // V15.6.14: existencia positiva esperada en el alcance fisico de C1.
+  if((int)$r['referencia']>0){
+   $positiveTotal++;
+   if($has)$positiveCaptured++;
+  }
  }
  return [
   'c1_total1613'=>$total,
   'c1_captured1613'=>$captured,
-  'c1_complete1613'=>$complete
+  'c1_complete1613'=>$complete,
+  'c1_positive_total1614'=>$positiveTotal,
+  'c1_positive_captured1614'=>$positiveCaptured
  ];
 }
 
@@ -62,6 +72,8 @@ function gyd1613monitor(array $summary):void{
     'total'=>0,
     'captured'=>0,
     'complete'=>0,
+    'positive_total'=>0,
+    'positive_captured'=>0,
     'teams'=>0,
     'closed'=>0,
     'tipo'=>$r['tipo']
@@ -70,23 +82,42 @@ function gyd1613monitor(array $summary):void{
   $branches[$id]['total']+=(int)($r['c1_total1613']??0);
   $branches[$id]['captured']+=(int)($r['c1_captured1613']??0);
   $branches[$id]['complete']+=(int)($r['c1_complete1613']??0);
+  $branches[$id]['positive_total']+=(int)($r['c1_positive_total1614']??0);
+  $branches[$id]['positive_captured']+=(int)($r['c1_positive_captured1614']??0);
   $branches[$id]['teams']+=(int)$r['equipos'];
   $branches[$id]['closed']+=(int)$r['cerrados'];
   if($r['tipo']==='FARMACIA')$branches[$id]['tipo']='FARMACIA';
  }
 
- uasort($branches,function($a,$b){
-  $pa=$a['total']?$a['captured']/$a['total']:0;
-  $pb=$b['total']?$b['captured']/$b['total']:0;
+ $orders=[
+  'positive'=>'Productos con existencia (sin ceros)',
+  'captured'=>'Referencias con captura',
+  'complete'=>'Referencias completas'
+ ];
+ $order=$_GET['orden1614']??'positive';
+ if(!is_string($order)||!isset($orders[$order]))$order='positive';
+
+ uasort($branches,function($a,$b)use($order){
+  $num=$order==='positive'?'positive_captured':$order;
+  $den=$order==='positive'?'positive_total':'total';
+  $pa=$a[$den]?$a[$num]/$a[$den]:-1;
+  $pb=$b[$den]?$b[$num]/$b[$den]:-1;
   return ($pb<=>$pa)?:strcmp($a['sucursal'],$b['sucursal']);
  });
 
  echo '<section style="margin-bottom:20px">';
  echo '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">';
  echo '<h2 style="margin:0">Monitor general de avance por sucursal</h2>';
- echo '<a class="btn secondary" href="'.v155e(v155url()).'">Actualizar avance</a>';
+ echo '<a class="btn secondary" href="'.v155e(v155url(['orden1614'=>$order])).'">Actualizar avance</a>';
  echo '</div>';
- echo '<p style="color:#64748b">Conteo 1 - Ordenado por cobertura de captura. Actualizacion manual.</p>';
+ echo '<p style="color:#64748b">Conteo 1 - Actualizacion manual.</p>';
+ echo '<form method="get" action="'.v155e(v155url()).'" style="display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin:16px 0">';
+ echo '<label style="flex:1;min-width:220px">Ordenar sucursales por<select name="orden1614">';
+ foreach($orders as $key=>$label){
+  echo '<option value="'.v155e($key).'"'.($key===$order?' selected':'').'>'.v155e($label).'</option>';
+ }
+ echo '</select></label>';
+ echo '<button type="submit">Ordenar</button></form>';
 
  if(!$branches){
   echo '<p>No existen jornadas activas de conteo.</p></section>';
@@ -109,6 +140,11 @@ function gyd1613monitor(array $summary):void{
   gyd1613bar('Referencias con captura',$r['captured'],$r['total'],'#2563a6');
   gyd1613bar('Referencias completas',$r['complete'],$r['total'],'#23845d');
 
+  echo '<div style="margin-top:16px;padding:12px;background:#fffbeb;border:1px solid #f1dfb5;border-radius:8px">';
+  gyd1613bar('Con existencia - Sin ceros',$r['positive_captured'],$r['positive_total'],'#b77912');
+  echo '<small style="display:block;color:#785b27;margin-top:8px">Solo referencias con existencia esperada mayor a cero.</small>';
+  echo '</div>';
+
   echo '<div style="display:flex;justify-content:space-between;gap:10px;margin:16px 0;padding:10px;background:#f1f5f9;border-radius:8px">';
   echo '<span>Sesiones finalizadas</span><b>'.$r['closed'].' / '.$r['teams'].'</b>';
   echo '</div>';
@@ -118,7 +154,7 @@ function gyd1613monitor(array $summary):void{
  }
 
  echo '</div>';
- echo '<p class="note" style="margin-top:16px">La cobertura cuenta cada referencia capturada una sola vez dentro de su tipo de inventario. Las referencias completas conservan el criterio de todas las sesiones. El porcentaje no equivale al recorrido fisico ni garantiza que el producto este cuadrado. La Bodega precargada de Hidalgo no se considera captura fisica de C1.</p>';
+ echo '<p class="note" style="margin-top:16px">La cobertura cuenta cada referencia capturada una sola vez dentro de su tipo de inventario. Las referencias completas conservan el criterio de todas las sesiones. El porcentaje no equivale al recorrido fisico ni garantiza que el producto este cuadrado. La Bodega precargada de Hidalgo no se considera captura fisica de C1. El indicador sin ceros utiliza las referencias positivas del alcance fisico: en Hidalgo, Farmacia esperada descontando Bodega precargada; en Tuxtla, el inventario general. Los productos con referencia cero se conservan en los otros indicadores y en la conciliacion.</p>';
  echo '</section>';
 }
 
