@@ -35,18 +35,97 @@ function gyd163progress(array $s):array{
 function gyd163filters():array{return ['todos'=>'Todos los productos','notificar'=>'Pendientes de enviar notificación','sin_contar'=>'Sin contar (C1)','parcial'=>'Conteo parcial (etapa actual)','completo'=>'Conteo completado (etapa actual)','esperando'=>'Esperando reconteo','faltantes'=>'Faltantes vigentes','sobrantes'=>'Sobrantes vigentes','cuadrados'=>'Cuadrados','ceros'=>'Referencia cero','definitivas'=>'Diferencias definitivas','identificar'=>'Hallazgos sin identificar'];}
 function gyd163match(array $r,array $p,string $f):bool{return match($f){'notificar'=>$p['notify'],'sin_contar'=>$p['c1']['done']===0,'parcial'=>$p['done']>0&&$p['done']<$p['total'],'completo'=>$p['total']>0&&$p['done']===$p['total'],'esperando'=>$r['estado']==='ESPERANDO RESPUESTAS','faltantes'=>$r['dif']!==null&&$r['dif']<0,'sobrantes'=>$r['dif']!==null&&$r['dif']>0,'cuadrados'=>$r['estado']==='CUADRADO','ceros'=>$r['referencia']!==null&&(int)$r['referencia']===0,'definitivas'=>$r['estado']==='DIFERENCIA DOCUMENTADA','identificar'=>$r['referencia']===null,default=>true};}
 function gyd163metric(string $title,int $done,int $total):void{echo '<div class="metrica163"><small>'.v155e($title).'</small>';gyd163bar($done,$total);echo '<small>'.number_format($done).' / '.number_format($total).' referencias completas'.($total?'':' · Sin registros').'</small></div>';}
-/** V15.6.10: cobertura de referencias distintas, independiente del sellado. */
+/** V15.6.11: mejora visual de tarjetas de avance por area. */
+function gyd1610styles():void{
+ static $ok=false;
+ if($ok)return;
+ $ok=true;
+ echo '<style>
+ .metrica1611{
+  border:1px solid #d9e2ec;
+  border-radius:10px;
+  background:#fff;
+  padding:14px 16px;
+  box-sizing:border-box;
+ }
+ .metrica1611-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:10px;
+  margin-bottom:4px;
+ }
+ .metrica1611-title{
+  font-size:13px;
+  font-weight:700;
+  color:#1f2937;
+  line-height:1.25;
+  text-transform:uppercase;
+  letter-spacing:.2px;
+ }
+ .metrica1611-pct{
+  font-size:22px;
+  font-weight:800;
+  color:#0f172a;
+  line-height:1;
+  white-space:nowrap;
+ }
+ .metrica1611-sub{
+  font-size:12px;
+  color:#64748b;
+  margin-bottom:10px;
+ }
+ .metrica1611-grid{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:8px;
+  margin-top:12px;
+ }
+ .metrica1611-item{
+  background:#f8fafc;
+  border:1px solid #e2e8f0;
+  border-radius:8px;
+  padding:8px 10px;
+ }
+ .metrica1611-label{
+  display:block;
+  font-size:11px;
+  color:#64748b;
+  margin-bottom:3px;
+  line-height:1.25;
+ }
+ .metrica1611-value{
+  display:block;
+  font-size:14px;
+  font-weight:700;
+  color:#0f172a;
+  line-height:1.3;
+ }
+ @media (max-width:900px){
+  .metrica1611-pct{font-size:18px;}
+  .metrica1611{padding:12px;}
+ }
+ </style>';
+}
 function gyd1610area(string $title,array $m):void{
+ gyd1610styles();
  $captured=(int)($m['captured']??0);
- $total=(int)$m['total'];
- $done=(int)$m['done'];
+ $total=(int)($m['total']??0);
+ $done=(int)($m['done']??0);
  $sessions=(int)($m['sessions']??0);
  $closed=(int)($m['closed']??0);
- echo '<div class="metrica163"><small>'.v155e($title).' · Cobertura de captura</small>';
+ $pct=$total>0?round(($captured/$total)*100,1):0;
+ echo '<div class="metrica163 metrica1611">';
+ echo '<div class="metrica1611-head">';
+ echo '<div><div class="metrica1611-title">'.v155e($title).'</div><div class="metrica1611-sub">Cobertura de captura</div></div>';
+ echo '<div class="metrica1611-pct">'.number_format($pct,1).'%</div>';
+ echo '</div>';
  gyd163bar($captured,$total);
- echo '<small>'.number_format($captured).' / '.number_format($total).' referencias con captura</small>';
- echo '<small>Referencias completas: '.number_format($done).'</small>';
- echo '<small>Sesiones finalizadas: '.$closed.' / '.$sessions.'</small>';
+ echo '<div class="metrica1611-grid">';
+ echo '<div class="metrica1611-item"><span class="metrica1611-label">Referencias con captura</span><span class="metrica1611-value">'.number_format($captured).' / '.number_format($total).'</span></div>';
+ echo '<div class="metrica1611-item"><span class="metrica1611-label">Referencias completas</span><span class="metrica1611-value">'.number_format($done).'</span></div>';
+ echo '<div class="metrica1611-item"><span class="metrica1611-label">Sesiones finalizadas</span><span class="metrica1611-value">'.$closed.' / '.$sessions.'</span></div>';
+ echo '</div>';
  echo '</div>';
 }
 function gyd163metrics(array $p,?array $other,string $type):void{
