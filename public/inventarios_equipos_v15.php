@@ -18,6 +18,7 @@ function gyd1613coverage(array $s):array{
  $complete=0;
  $positiveTotal=0;
  $positiveCaptured=0;
+ $positiveComplete=0;
  $teams=$s['teams'];
  foreach($s['rows'] as $r){
   if($r['referencia']===null)continue;
@@ -36,6 +37,7 @@ function gyd1613coverage(array $s):array{
   if((int)$r['referencia']>0){
    $positiveTotal++;
    if($has)$positiveCaptured++;
+   if($done)$positiveComplete++;
   }
  }
  return [
@@ -43,7 +45,8 @@ function gyd1613coverage(array $s):array{
   'c1_captured1613'=>$captured,
   'c1_complete1613'=>$complete,
   'c1_positive_total1614'=>$positiveTotal,
-  'c1_positive_captured1614'=>$positiveCaptured
+  'c1_positive_captured1614'=>$positiveCaptured,
+  'c1_positive_complete1615'=>$positiveComplete
  ];
 }
 
@@ -74,6 +77,7 @@ function gyd1613monitor(array $summary):void{
     'complete'=>0,
     'positive_total'=>0,
     'positive_captured'=>0,
+    'positive_complete'=>0,
     'teams'=>0,
     'closed'=>0,
     'tipo'=>$r['tipo']
@@ -84,6 +88,7 @@ function gyd1613monitor(array $summary):void{
   $branches[$id]['complete']+=(int)($r['c1_complete1613']??0);
   $branches[$id]['positive_total']+=(int)($r['c1_positive_total1614']??0);
   $branches[$id]['positive_captured']+=(int)($r['c1_positive_captured1614']??0);
+  $branches[$id]['positive_complete']+=(int)($r['c1_positive_complete1615']??0);
   $branches[$id]['teams']+=(int)$r['equipos'];
   $branches[$id]['closed']+=(int)$r['cerrados'];
   if($r['tipo']==='FARMACIA')$branches[$id]['tipo']='FARMACIA';
@@ -92,14 +97,15 @@ function gyd1613monitor(array $summary):void{
  $orders=[
   'positive'=>'Productos con existencia (sin ceros)',
   'captured'=>'Referencias con captura',
-  'complete'=>'Referencias completas'
+  'complete'=>'Referencias completas',
+  'positive_complete'=>'Referencias completas (sin ceros)'
  ];
  $order=$_GET['orden1614']??'positive';
  if(!is_string($order)||!isset($orders[$order]))$order='positive';
 
  uasort($branches,function($a,$b)use($order){
   $num=$order==='positive'?'positive_captured':$order;
-  $den=$order==='positive'?'positive_total':'total';
+  $den=in_array($order,['positive','positive_complete'],true)?'positive_total':'total';
   $pa=$a[$den]?$a[$num]/$a[$den]:-1;
   $pb=$b[$den]?$b[$num]/$b[$den]:-1;
   return ($pb<=>$pa)?:strcmp($a['sucursal'],$b['sucursal']);
@@ -145,6 +151,11 @@ function gyd1613monitor(array $summary):void{
   echo '<small style="display:block;color:#785b27;margin-top:8px">Solo referencias con existencia esperada mayor a cero.</small>';
   echo '</div>';
 
+  echo '<div style="margin-top:12px;padding:12px;background:#f7f3ff;border:1px solid #d9c8ee;border-radius:8px">';
+  gyd1613bar('Referencias completas - Sin ceros',$r['positive_complete'],$r['positive_total'],'#8055b5');
+  echo '<small style="display:block;color:#63468a;margin-top:8px">Existencia positiva y todas las sesiones respondidas o finalizadas.</small>';
+  echo '</div>';
+
   echo '<div style="display:flex;justify-content:space-between;gap:10px;margin:16px 0;padding:10px;background:#f1f5f9;border-radius:8px">';
   echo '<span>Sesiones finalizadas</span><b>'.$r['closed'].' / '.$r['teams'].'</b>';
   echo '</div>';
@@ -154,7 +165,7 @@ function gyd1613monitor(array $summary):void{
  }
 
  echo '</div>';
- echo '<p class="note" style="margin-top:16px">La cobertura cuenta cada referencia capturada una sola vez dentro de su tipo de inventario. Las referencias completas conservan el criterio de todas las sesiones. El porcentaje no equivale al recorrido fisico ni garantiza que el producto este cuadrado. La Bodega precargada de Hidalgo no se considera captura fisica de C1. El indicador sin ceros utiliza las referencias positivas del alcance fisico: en Hidalgo, Farmacia esperada descontando Bodega precargada; en Tuxtla, el inventario general. Los productos con referencia cero se conservan en los otros indicadores y en la conciliacion.</p>';
+ echo '<p class="note" style="margin-top:16px">La cobertura cuenta cada referencia capturada una sola vez dentro de su tipo de inventario. Las referencias completas conservan el criterio de todas las sesiones. El porcentaje no equivale al recorrido fisico ni garantiza que el producto este cuadrado. La Bodega precargada de Hidalgo no se considera captura fisica de C1. El indicador sin ceros utiliza las referencias positivas del alcance fisico: en Hidalgo, Farmacia esperada descontando Bodega precargada; en Tuxtla, el inventario general. Los productos con referencia cero se conservan en los indicadores generales y en la conciliacion. Las referencias completas sin ceros aplican el mismo criterio de finalizacion de sesiones, exclusivamente sobre las referencias positivas.</p>';
  echo '</section>';
 }
 
