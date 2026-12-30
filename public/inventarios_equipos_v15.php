@@ -355,10 +355,39 @@ $sobr166=0;
 $cuad166=0;
 $porConfirmar166=0;
 
+$pend1617=[
+ 2=>['FALTANTE'=>0,'SOBRANTE'=>0,'REVISION'=>0],
+ 3=>['FALTANTE'=>0,'SOBRANTE'=>0,'REVISION'=>0]
+];
+
+$otros1617=0;
+
 foreach($allRows as $x166){
  if($x166['referencia']===null||$x166['dif']===null||$x166['pendiente']||
     ($x166['dif']!=0&&(int)$x166['etapa']<3&&!$x166['motivo'])){
   $pend166++;
+
+  $next1617=(int)$x166['etapa']+1;
+
+  if($x166['referencia']!==null&&
+     $x166['dif']!==null&&
+     isset($pend1617[$next1617])){
+
+   $sentido1617=
+    $x166['solicitudes'][$next1617]['sentido']
+    ??($x166['dif']<0?'FALTANTE':
+      ($x166['dif']>0?'SOBRANTE':'REVISION'));
+
+   if(!isset($pend1617[$next1617][$sentido1617])){
+    $sentido1617='REVISION';
+   }
+
+   $pend1617[$next1617][$sentido1617]++;
+
+  }else{
+   $otros1617++;
+  }
+
   continue;
  }
 
@@ -379,6 +408,57 @@ foreach($allRows as $x166){
   <strong style="color:#166534">Cuadrados: <?=$cuad166?></strong>
   &nbsp; | &nbsp;
   Pendientes: <?=$pend166?>
+ </p>
+
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:14px 0">
+
+ <?php foreach([2,3] as $n1617):?>
+
+ <div style="border:1px solid #dbe4ed;border-radius:9px;padding:12px;background:#f8fafc">
+
+  <h4 style="margin:0 0 10px">
+   Pendientes de Conteo <?=$n1617?>:
+   <?=array_sum($pend1617[$n1617])?>
+  </h4>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+
+   <div style="background:#fff1f2;padding:10px;border-radius:7px">
+    <small style="color:#991b1b">Faltantes pendientes</small>
+    <strong style="display:block;font-size:25px;color:#991b1b">
+     <?=$pend1617[$n1617]['FALTANTE']?>
+    </strong>
+   </div>
+
+   <div style="background:#eff6ff;padding:10px;border-radius:7px">
+    <small style="color:#1d4ed8">Sobrantes pendientes</small>
+    <strong style="display:block;font-size:25px;color:#1d4ed8">
+     <?=$pend1617[$n1617]['SOBRANTE']?>
+    </strong>
+   </div>
+
+  </div>
+
+  <p style="font-size:12px;margin-bottom:0">
+   Revisiones voluntarias:
+   <b><?=$pend1617[$n1617]['REVISION']?></b>
+  </p>
+
+ </div>
+
+ <?php endforeach;?>
+
+ </div>
+
+ <?php if($otros1617):?>
+ <p>Otros pendientes de resolver: <b><?=$otros1617?></b></p>
+ <?php endif;?>
+
+ <p class="note">
+ Los faltantes y sobrantes pendientes corresponden
+ al origen del reconteo o a la diferencia vigente
+ cuando todavia no se ha solicitado.
+ No son diferencias definitivas.
  </p>
  <form method="post" onsubmit="return confirm('Confirmar todos los resultados definitivos de este tipo de inventario? Incluye productos fuera del filtro actual.')">
   <?php v155hidden('confirmar_final166',['j'=>$j,'tipo'=>$type,'confirmar'=>1]);?>

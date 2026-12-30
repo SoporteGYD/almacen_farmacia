@@ -13,12 +13,17 @@ function gydDashSummary(array $rows, bool $closed): array {
  }
  return $s+['closed'=>$closed];
 }
+require_once __DIR__.'/inventarios_dashboard_v1617.php';
+
 function gydDashRead(PDO $db,$ctl,int $cycle,?array $sim):array{
  $groups=[];$teams=[];$people=[];$warnings=[];$journeys=$ctl->cicloSucursales($cycle);
  foreach($journeys as $j){$id=(int)$j['id'];$name=$j['sucursal'];$areas=$ctl->areas($id);$assigned=$ctl->equipos($id);$types=['FARMACIA'];$bodegaPlan=null;if(in_array('BODEGA',array_column($areas,'area'),true))$types[]='BODEGA';
   $teamMode=$ctl->modoEquiposV155($id);
   if($teamMode){$ts=$db->prepare("SELECT e.id,e.nombre,e.area,e.usuario_id,e.cerrado_en,COUNT(c.ref_id) n,COALESCE(SUM(c.fisico),0) pieces,MAX(c.actualizado) last_capture FROM gyd_v155_equipos e LEFT JOIN gyd_v155_capturas c ON c.equipo_id=e.id AND c.etapa=1 WHERE e.jornada_id=? GROUP BY e.id,e.nombre,e.area,e.usuario_id,e.cerrado_en ORDER BY e.area,e.nombre");$ts->execute([$id]);$ev=$db->prepare("SELECT usuario_id,datos,fecha FROM gyd_v155_eventos WHERE jornada_id=? AND accion='CAPTURA' ORDER BY id");$ev->execute([$id]);$acts=[];foreach($ev->fetchAll(PDO::FETCH_ASSOC) as $x){$d=json_decode($x['datos'],true);$key=(int)($d['equipo']??0);$a=$acts[$key]??['ops'=>0,'first'=>$x['fecha'],'last'=>$x['fecha']];$a['ops']++;$a['last']=$x['fecha'];$acts[$key]=$a;}
    foreach($ts->fetchAll(PDO::FETCH_ASSOC) as $t){$a=$acts[(int)$t['id']]??[];$teams[]=['j'=>$id,'branch'=>$name,'area'=>$t['area'].' · '.$t['nombre'],'members'=>1,'names'=>[$t['nombre']],'processed'=>(int)$t['n'],'pieces'=>(int)$t['pieces'],'ops'=>(int)($a['ops']??0),'first'=>$a['first']??null,'last'=>$a['last']??$t['last_capture'],'closed'=>!empty($t['cerrado_en']),'plan'=>null,'errors'=>null,'recovered'=>null,'source'=>'ERP'];}
+   foreach(gyd1617Activity($db,$id,$name) as $re1617){
+    $teams[]=$re1617;
+   }
    if(!$teamMode['publicado_en']){$warnings[]=$name.': conteo por equipos V15.5 sin consolidar; las diferencias y los reconteos se consultan en el Centro V15.5. No se muestran cifras oficiales parciales.';continue;}
   }
   $st=$db->prepare('SELECT area,COUNT(*) n,SUM(fisico) pieces,MAX(contado_en) last_capture FROM inventarios_suc_area_capturas WHERE jornada_id=? GROUP BY area');$st->execute([$id]);$caps=array_column($st->fetchAll(PDO::FETCH_ASSOC),null,'area');
