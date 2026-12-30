@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/inventarios_bodega_v169.php';
 /** V15.6.4B. Frozen, read-only warehouse contribution for NEW Hidalgo team journeys. */
 function gyd164bQuery(PDO $db,string $sql,array $args=[]):PDOStatement{$s=$db->prepare($sql);$s->execute($args);return $s;}
 function gyd164bMeta(PDO $db,int $j):?array{
@@ -49,7 +50,7 @@ function gyd164bRows(array $rows,array $map,array $meta):array{
   $b=(int)($m['bodega']??0);$r['referencia_general']=$original;$r['bodega_precargada']=$b;$r['referencia']=$original===null?null:$original-$b;$r['precarga_hidalgo']=true;$r['corte_bodega']=$meta['corte_bodega'];$r['corte_wincaja']=$meta['corte_wincaja'];
  }unset($r);return $rows;
 }
-function gyd164bApply(PDO $db,int $j,array $rows):array{$m=gyd164bMeta($db,$j);return $m?gyd164bRows($rows,gyd164bMap($db,$j),$m):(gyd164bTuxtla($db,$j)?gyd164bTuxtlaRows($rows):$rows);}
+function gyd164bApply(PDO $db,int $j,array $rows):array{$m=gyd164bMeta($db,$j);return $m?gyd169Official($db,$j,gyd164bRows($rows,gyd164bMap($db,$j),$m)):(gyd164bTuxtla($db,$j)?gyd164bTuxtlaRows($rows):$rows);}
 
 function gyd164bTuxtla(PDO $db,int $j):?array{$r=gyd164bQuery($db,'SELECT t.* FROM gyd_v164b_tuxtla t JOIN inventarios_suc_jornadas j ON j.id=t.jornada_id AND j.sucursal_id=4 WHERE t.jornada_id=?',[$j])->fetch(PDO::FETCH_ASSOC);return $r?:null;}
 function gyd164bTuxtlaRows(array $rows):array{foreach($rows as &$r)$r['tuxtla_fisico_general']=true;unset($r);return $rows;}

@@ -17,6 +17,7 @@ function gyd163progress(array $s):array{
    }
    // Multiple responses in one exclusive area indicate inconsistent data, not completion.
    if($exclusive){$done=0;foreach($a as &$m){if($m['done']!==1)$m['done']=0;$done+=$m['done'];}unset($m);}
+   if(isset($r['bodega_tareas169'][$k])){$expected++;if(gyd169Sent($r['bodega_tareas169'][$k]))$done++;}
    $byStage[$k]=['done'=>$done,'total'=>$expected,'pieces'=>$pieces,'areas'=>$a,'exclusive'=>$exclusive];
   }
   $valid=$r['referencia']!==null;$complete=$n>0&&$byStage[1]['done']===$n;

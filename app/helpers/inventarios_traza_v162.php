@@ -93,6 +93,8 @@ function gyd162activity(array $events,array $teams):array{
    'GENERAL_FISICO_TUXTLA'=>$name.' habilitó inventario general físico de Tuxtla: cuatro áreas, referencia WinCaja, sin precarga de Bodega.',
    'TOMAR_RECONTEO'=>$name.' tomó en exclusiva el producto '.$product.$at.$stage.'.',
    'LIBERAR_RECONTEO'=>$name.' liberó el producto '.$product.$at.$stage.'.',
+   'BODEGA169_GUARDAR'=>$name.' guardó provisionalmente '.($qty??'—').' piezas en Bodega'.$stage.'. Producto: '.$product.'.'.$why,
+   'BODEGA169_ENVIAR'=>$name.' confirmó '.($qty??'—').' piezas físicas de Bodega'.$stage.'. Producto: '.$product.'.'.$why,
    'GUARDAR_BORRADOR'=>$name.' guardó provisionalmente '.($qty??'—').' piezas de '.$product.$at.$stage.'.'.$why,
    'CORREGIR_BORRADOR'=>$name.' corrigió borrador de '.($old??'—').' a '.($qty??'—').' piezas de '.$product.$at.$stage.'.'.$why,
    'ELIMINAR_BORRADOR'=>$name.' eliminó el borrador de '.($old??'—').' piezas de '.$product.$at.$stage.'.'.$why,
