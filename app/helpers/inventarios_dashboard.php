@@ -8,7 +8,7 @@ function gydDashSummary(array $rows, bool $closed): array {
   $s['total']++;$s['physical']+=$f;$s['net']+=$net;if($ref!==null){$s['ref']+=(int)$ref;$s['covered']+=min((int)$ref,max(0,$f-$net));}
   if($ref===null||$d===null){$s['unknown']++;$s['pending']++;continue;}
   $d=(int)$d; $resolved=in_array($state,['CUADRADO','FALTANTE ACLARADO','SOBRANTE ACLARADO'],true);$s[$resolved?'resolved':'pending']++;
-  if($d===0&&$state==='CUADRADO'){$stage=(int)($r['conteo_etapa']??1);$mot=(string)($r['motivo']??'');$key=$stage===1?(((int)($r['revisiones']??0)>0&&!isset($r['conteo_etapa']))?'square_other':'square1'):($mot==='CUADRADO EN CONTEO 2'?'square2':($mot==='CUADRADO EN CONTEO 3'?'square3':($mot==='CUADRADO EN CONTEO 4'?'square4':'square_other')));$s[$key]++;}
+  if($d===0&&$state==='CUADRADO'){$stage=(int)($r['conteo_etapa']??1);$mot=(string)($r['motivo']??'');$key=$stage===1?(((int)($r['revisiones']??0)>0&&!isset($r['conteo_etapa']))?'square_other':'square1'):($mot==='CUADRADO EN CONTEO 2'?'square2':($mot==='CUADRADO EN CONTEO 3'?'square3':($mot==='CUADRADO EN CONTEO 4'?'square4':'square_other')));if((!empty($r['correccion_admin1621'])||!empty($r['correccion_almacen1620'])))$key='square_other';$s[$key]++;}
   if($d!==0){$s['different']++;$s['shortage']+=max(0,-$d);$s['surplus']+=max(0,$d);if($d<0)$s[$state==='FALTANTE ACLARADO'?'confirmed_short':'provisional_short']+=-$d;else $s[$state==='SOBRANTE ACLARADO'?'confirmed_surplus':'provisional_surplus']+=$d;}
  }
  return $s+['closed'=>$closed];
@@ -46,7 +46,7 @@ function gydDashXlsx(array $d,string $branch='',string $type=''):string{
  $match=static fn($x)=>($branch===''||$x['branch']===$branch)&&($type===''||($x['type']??(($x['area']??'')==='BODEGA'?'BODEGA':'FARMACIA'))===$type);
  $sets=[
  'Resumen'=>[['Sucursal','Tipo','Referencia','Físico','Faltantes evaluados','Sobrantes evaluados','Filas evaluables','Conciliadas','Pendientes','Áreas cerradas','Áreas','Cierre administrativo']],
- 'Reconteos'=>[['Sucursal','Tipo','Cuadradas C1','Cuadradas C2','Cuadradas C3','Cuadradas C4','Etapa sin verificar','Faltantes confirmados','Faltantes pendientes','Sobrantes aclarados','Sobrantes pendientes','Sin resultado','Piezas agregadas en reconteos','Operaciones de reconteo']],
+ 'Reconteos'=>[['Sucursal','Tipo','Cuadradas C1','Cuadradas C2','Cuadradas C3','Cuadradas C4','Corrección administrativa / otra etapa','Faltantes confirmados','Faltantes pendientes','Sobrantes aclarados','Sobrantes pendientes','Sin resultado','Piezas agregadas en reconteos','Operaciones de reconteo']],
  'Equipos'=>[['Sucursal','Área','Usuarios asignados','Capturados','Plan conocido','Operaciones','Piezas físicas','Primera actividad','Última actividad','Estado','Errores de simulación','Bloqueos recuperados']],
  'Colaboradores'=>[['Colaborador','Sucursal','Área','Referencias distintas','Operaciones','Primera actividad','Última actividad']]
  ];

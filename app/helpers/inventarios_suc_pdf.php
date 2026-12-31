@@ -134,6 +134,7 @@ function gydInvNotes(array $r,string $prefix=''):array{
   }
  }
 
+ if(!empty($r['correccion_admin1621'])){$label=$mot;$c1621=$r['correccion_admin1621'];$n[]=$prefix.'Áreas corregidas: '.implode(', ',array_keys($c1621['cambios']??[]));}
  if($label!=='')$n[]=$prefix.$label;
  if(($r['referencia']??null)===null)$n[]=$prefix.'Referencia pendiente de identificar';
  if($dif===null&&$pre!==null&&$state!=='CERO SIN HALLAZGO'&&$state!=='CERO NO OBLIGATORIO')$n[]=$prefix.'Dif. preliminar: '.gydInvDiff($pre);
@@ -157,7 +158,7 @@ function gyd164bReportRows(array $s,bool|string $onlyDiff=false):array{
   if($onlyDiff==='diferencias'){if(($d??$pre)===null||(int)($d??$pre)===0)continue;$d=$d??$pre;}
   if($onlyDiff===true&&$d!==null&&(int)$d===0)continue;
   if($onlyDiff==='sin_ceros'&&$g!==null&&(int)$g===0&&$b===0&&$p!==null&&(int)$p===0&&($d===null||(int)$d===0)&&empty($f['neto']))continue;
-  $notes=gydInvNotes($f,'Farmacia: ');$notes[]=($f['bodega_etapa169']??1)>1?'Bodega física C'.$f['bodega_etapa169'].' por CDH09; precarga original: '.($f['bodega_precargada']??0).' piezas.':'Bodega precargada desde sistema; NO verificada físicamente. Corte: '.($f['corte_bodega']??'—');if(!empty($f['bodega_motivo169']))$notes[]='Bodega: neto '.$f['bodega_neto169'].' · '.$f['bodega_motivo169'];if(($f['referencia']??0)<0)$notes[]='Bodega supera WinCaja; revisar.';
+  $notes=gydInvNotes($f,'Farmacia: ');$notes[]=!empty($f['bodega_corregida1621'])?'Bodega corregida por ADMIN; precarga original conservada.':(($f['bodega_etapa169']??1)>1?'Bodega física C'.$f['bodega_etapa169'].' por CDH09; precarga original: '.($f['bodega_precargada']??0).' piezas.':'Bodega precargada desde sistema; NO verificada físicamente. Corte: '.($f['corte_bodega']??'—'));if(!empty($f['bodega_motivo169']))$notes[]='Bodega: neto '.$f['bodega_neto169'].' · '.$f['bodega_motivo169'];if(($f['referencia']??0)<0)$notes[]='Bodega supera WinCaja; revisar.';
   $out[]=[(string)(($f['barras']??'')?:($f['articulo']??'')),$f['descripcion']??'',gydInvNum($g),gydInvNum(gydInvAreaCount($f,'MOSTRADOR',$closed)),gydInvNum(gydInvAreaCount($f,'PIQUEO',$closed)),gydInvNum(gydInvAreaCount($f,'ALMACEN',$closed)),gydInvNum($p===null?null:$b+(int)$p),gydInvDiff($d),gydInvNum($b),gydInvNum($p),gydInvNum($f['referencia']??null),implode(' | ',array_filter($notes))];
  }
  if($onlyDiff==='diferencias')return gyd1619Sort($out,$s);usort($out,fn($a,$b)=>strcasecmp($a[1],$b[1])?:strcmp($a[0],$b[0]));return $out;

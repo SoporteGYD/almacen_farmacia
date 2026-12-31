@@ -217,6 +217,7 @@ function gyd1619Metrics(array $s,PDO $db):array{
   }
  }
 
+ foreach($s['farmacia'] as $cor1620)if((!empty($cor1620['correccion_admin1621'])||!empty($cor1620['correccion_almacen1620'])))$capturados[(int)$cor1620['ref_id']]=true;
  $resultados=array_column(
   $s['farmacia'],null,'ref_id'
  );
