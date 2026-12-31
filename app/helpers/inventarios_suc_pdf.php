@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/inventarios_efectividad_v1619.php';
 // Generador PDF autónomo: no depende de Composer ni modifica la BD.
 final class GydInventarioPdf {
     private array $pages=[]; private string $scope; private bool $sim; private string $meta; private string $section=""; private string $stream=''; private float $y=0; private ?string $logo=null; private int $logoW=0; private int $logoH=0;
@@ -55,7 +56,7 @@ final class GydInventarioPdf {
             if($header)$this->rect($x,$top,self::TABLE_W,$h,'0.24 0.40 0.94');
             foreach($cells as $i=>$value){
                 $txt=(string)$value;
-                if(!$header&&in_array($i,[6,7,10],true)&&$i!==$obs)$this->rect($x,$top,$widths[$i],$h,$i===6?'0.85 0.85 0.85':'0.68 0.68 0.68');
+                if(!$header&&in_array($i,[6,7,10],true)&&!in_array($i,$redCols,true)&&$i!==$obs)$this->rect($x,$top,$widths[$i],$h,$i===6?'0.85 0.85 0.85':'0.68 0.68 0.68');
                 $this->line($x,$top,$x,$top+$h);
                 $color=!$header&&in_array($i,$redCols,true)&&str_starts_with($txt,'-')?'0.65 0.10 0.12':(!$header&&in_array($i,$blueCols,true)&&str_starts_with($txt,'+')?'0.10 0.28 0.65':'0 0 0');
                 if(!$header&&$i===$obs){foreach($lines as $k=>$line)$this->fittedText($x,$top,$widths[$i],7.9+$k*$leading,$line,$obsFont,false,false,$color);}
@@ -117,7 +118,7 @@ function gydInvNotes(array $r,string $prefix=''):array{
 
  if($dif!==null&&$mot!==''){
   $autoFinal=(bool)preg_match(
-   '/^(?:(?:FALTANTE|SOBRANTE) DEFINITIVO EN CONTEO [123]\s*·\s*)?(?:FALTANTE DEFINITIVO|SOBRANTE DEFINITIVO|CUADRADO CONFIRMADO)\s*-\s*CONFIRMADO EN CONTEO ([123])$/u',
+   '/^(?:(?:FALTANTE|SOBRANTE) DEFINITIVO EN CONTEO [1234]\s*·\s*)?(?:FALTANTE DEFINITIVO|SOBRANTE DEFINITIVO|CUADRADO CONFIRMADO)\s*-\s*CONFIRMADO EN CONTEO ([1234])$/u',
    $mot,$m
   );
  }
@@ -142,7 +143,7 @@ function gydInvNotes(array $r,string $prefix=''):array{
  foreach($r['capturas']??[] as $a=>$c){
   if(empty($c['nota']))continue;
   $nota=trim((string)$c['nota']);
-  $nota=preg_replace('/^CONSOLIDADO POR EQUIPOS\s*·\s*CONTEO [123](?:\s*·\s*)?/u','',$nota);
+  $nota=preg_replace('/^CONSOLIDADO POR EQUIPOS\s*·\s*CONTEO [1234](?:\s*·\s*)?/u','',$nota);
   if($nota!=='')$n[]=$prefix.$a.': '.$nota;
  }
  return array_values(array_unique($n));
@@ -159,7 +160,7 @@ function gyd164bReportRows(array $s,bool|string $onlyDiff=false):array{
   $notes=gydInvNotes($f,'Farmacia: ');$notes[]=($f['bodega_etapa169']??1)>1?'Bodega física C'.$f['bodega_etapa169'].' por CDH09; precarga original: '.($f['bodega_precargada']??0).' piezas.':'Bodega precargada desde sistema; NO verificada físicamente. Corte: '.($f['corte_bodega']??'—');if(!empty($f['bodega_motivo169']))$notes[]='Bodega: neto '.$f['bodega_neto169'].' · '.$f['bodega_motivo169'];if(($f['referencia']??0)<0)$notes[]='Bodega supera WinCaja; revisar.';
   $out[]=[(string)(($f['barras']??'')?:($f['articulo']??'')),$f['descripcion']??'',gydInvNum($g),gydInvNum(gydInvAreaCount($f,'MOSTRADOR',$closed)),gydInvNum(gydInvAreaCount($f,'PIQUEO',$closed)),gydInvNum(gydInvAreaCount($f,'ALMACEN',$closed)),gydInvNum($p===null?null:$b+(int)$p),gydInvDiff($d),gydInvNum($b),gydInvNum($p),gydInvNum($f['referencia']??null),implode(' | ',array_filter($notes))];
  }
- usort($out,fn($a,$b)=>strcasecmp($a[1],$b[1])?:strcmp($a[0],$b[0]));return $out;
+ if($onlyDiff==='diferencias')return gyd1619Sort($out,$s);usort($out,fn($a,$b)=>strcasecmp($a[1],$b[1])?:strcmp($a[0],$b[0]));return $out;
 }
 function gyd164bTuxtlaReportRows(array $s,bool|string $onlyDiff=false):array{
  $closed=array_column($s['areas'],'cerrado_en','area');$out=[];
@@ -172,7 +173,7 @@ function gyd164bTuxtlaReportRows(array $s,bool|string $onlyDiff=false):array{
   $notes=gydInvNotes($r);$notes[]='Bodega contada físicamente; referencia general WinCaja, sin precarga.';
   $out[]=[(string)(($r['barras']??'')?:($r['articulo']??'')),$r['descripcion']??'',gydInvNum($ref),gydInvNum($m),gydInvNum($pi),gydInvNum($a),gydInvNum($p),gydInvDiff($d),gydInvNum($farm),gydInvNum($b),gydInvNum($r['neto']??null),implode(' | ',array_filter($notes))];
  }
- usort($out,fn($a,$b)=>strcasecmp($a[1],$b[1])?:strcmp($a[0],$b[0]));return $out;
+ if($onlyDiff==='diferencias')return gyd1619Sort($out,$s);usort($out,fn($a,$b)=>strcasecmp($a[1],$b[1])?:strcmp($a[0],$b[0]));return $out;
 }
 function gydInvReportRows(array $s,bool|string $onlyDiff=false):array{
  if(!empty($s['tuxtla_fisico_general']))return gyd164bTuxtlaReportRows($s,$onlyDiff);
@@ -200,7 +201,7 @@ function gydInvReportRows(array $s,bool|string $onlyDiff=false):array{
   if($s['has_bodega'])array_push($row,gydInvNum($bRef),gydInvNum($bPhysical),gydInvDiff($bDif));
   $row[]=implode(' | ',array_filter($notes));$out[]=$row;
  }
- usort($out,fn($a,$b)=>strcasecmp($a[1],$b[1])?:strcmp($a[0],$b[0]));return $out;
+ if($onlyDiff==='diferencias')return gyd1619Sort($out,$s);usort($out,fn($a,$b)=>strcasecmp($a[1],$b[1])?:strcmp($a[0],$b[0]));return $out;
 }
 function gydInvBuild(iterable $sections,bool $sim,string $scope='INVENTARIO GENERAL DE SUCURSALES',string $folio='',bool $allClosed=false,bool|string $onlyDiff=false):string{
  $p=new GydInventarioPdf($scope,$sim,($folio?$folio.' | ':'').($allClosed?'FINALIZADO':'PROVISIONAL / PENDIENTE DE CIERRE').($onlyDiff==='diferencias'?' | SOLO DIFERENCIAS':($onlyDiff==='sin_ceros'?' | SIN PRODUCTOS EN CERO':($onlyDiff===true?' | DIFERENCIAS Y PENDIENTES':''))));
@@ -209,8 +210,11 @@ function gydInvBuild(iterable $sections,bool $sim,string $scope='INVENTARIO GENE
  $sections=is_array($sections)?array_values($sections):iterator_to_array($sections,false);foreach($sections as $sectionIndex=>$s){$j=$s['j'];$label=strtoupper($j['sucursal']).' | JORNADA #'.$j['id'];if($sectionIndex===0)$p->section($label);else $p->nextSection($label);$p->paragraph('FORMATO: '.($j['nombre']??'PRODUCTOS GENERALES').' | FECHA DE CORTE: '.($j['corte']??'—'));
  $heads=['#','CÓDIGO','DESCRIPCIÓN','ALM.','PIQ.','MOST.','TOTAL','SIST.','DIF.'];$widths=[20,65,145,27,27,27,30,30,29];$diff=[8];
  if($s['has_bodega']){$widths=[18,61,112,23,23,25,26,26,26];if(!empty($s['precarga_hidalgo'])){$heads[6]='TOT. GEN.';$heads[7]='WINCAJA';$heads[8]='DIF. GEN.';array_push($heads,'FIS. FARM.','BOD. VIG.','REF. FARM.');$p->paragraph('BODEGA VIGENTE: PRECARGA C1 O ÚLTIMA VERIFICACIÓN FÍSICA. TOTAL GENERAL = FARMACIA FÍSICA + BODEGA.');}elseif(!empty($s['tuxtla_fisico_general'])){$heads[6]='TOT. GEN.';$heads[7]='WINCAJA';$heads[8]='DIF. GEN.';array_push($heads,'BOD. FÍS.','FIS. FARM.','NETO GEN.');$p->paragraph('TUXTLA: CUATRO ÁREAS CONTADAS FÍSICAMENTE. NO EXISTE PRECARGA DE BODEGA.');}else{array_push($heads,'BODEGA','SIST. BOD.','DIF. BOD.');$diff[]=11;}array_push($widths,29,31,31);}
- $heads[]='OBSERVACIONES';$widths[]=555.28-array_sum($widths);$out=[];foreach(gydInvReportRows($s,$onlyDiff) as $i=>$r){$line=[$i+1,$r[0],$r[1],$r[5],$r[4],$r[3],$r[6],$r[2],$r[7]];if($s['has_bodega'])array_push($line,$r[9],$r[8],$r[10]);$line[]=$r[count($r)-1];$out[]=$line;}
- if($out)$p->table($heads,$widths,$out,$diff,$diff,$sectionIndex===count($sections)-1);else $p->paragraph('SIN REGISTROS EN EL FILTRO O SIN REFERENCIA DISPONIBLE.');
+ $heads[]='OBSERVACIONES';$widths[]=555.28-array_sum($widths);$out=[];foreach(gydInvReportRows($s,$onlyDiff) as $i=>$r){$line=[$i+1,$r[0],$r[1],$r[5],$r[4],$r[3],$r[6],$r[2],$r[7]];if($s['has_bodega'])array_push($line,$r[9],$r[8],$r[10]);$line[]=gyd1619CleanNotes($r[count($r)-1]);$out[]=$line;}
+ [$heads,$out,$order]=gyd1619Grid($heads,$out,$s);
+$widths=array_map(static fn($i)=>$widths[$i],$order);
+$diff=array_values(array_keys(array_filter($heads,static fn($h)=>str_starts_with($h,'DIF.'))));
+if($out)$p->table($heads,$widths,$out,$diff,$diff,$sectionIndex===count($sections)-1);else $p->paragraph('SIN REGISTROS EN EL FILTRO O SIN REFERENCIA DISPONIBLE.');
 
  }
  return $p->bytes();
