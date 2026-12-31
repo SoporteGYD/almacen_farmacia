@@ -43,7 +43,7 @@ trait InventariosSucGeneral {
    if($s['dif']!==null&&$s['dif']!==0&&isset($ac[$r['ref_id']])&&hash_equals($hash,$ac[$r['ref_id']]['huella'])){$s['estado']=$s['dif']<0?'FALTANTE ACLARADO':'SOBRANTE ACLARADO';$mot=$ac[$r['ref_id']]['motivo'];}
    $step=$steps[$r['ref_id']]??[];$stage=(int)($step['conteo']??1);
    if($tipo==='FARMACIA'&&$s['dif']===0&&$stage>1&&($step['captura_hash']??'')===hash('sha256',InventariosSucExcel::json($cs)))$mot='CUADRADO EN CONTEO '.$stage;
-   if($tipo==='FARMACIA'&&$s['estado']==='POR VERIFICAR'&&$s['dif']<0)$mot=$stage<3?'FALTANTE PROVISIONAL · PENDIENTE DE CONTEO '.($stage+1):'FALTANTE PROVISIONAL · CONFIRMAR FALTANTE';
+   if($tipo==='FARMACIA'&&$s['estado']==='POR VERIFICAR'&&$s['dif']<0)$mot=$stage<gyd1618Max($j)?'FALTANTE PROVISIONAL · PENDIENTE DE CONTEO '.($stage+1):'FALTANTE PROVISIONAL · CONFIRMAR FALTANTE';
    $out[]=$r+$s+['capturas'=>$cs,'huella'=>$hash,'motivo'=>$mot,'conteo_etapa'=>$stage];
   }return $out;
  }

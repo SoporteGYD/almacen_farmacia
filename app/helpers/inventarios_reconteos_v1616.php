@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 function gyd1616Stage():int{
  $v=$_GET['monitor1616']??'1';
- return is_string($v)&&in_array($v,['1','2','3'],true)
+ return is_string($v)&&in_array($v,['1','2','3','4'],true)
   ?(int)$v:1;
 }
 
@@ -16,7 +16,7 @@ function gyd1616Tabs(int $stage):void{
  echo '<section>';
  echo '<h2>Supervision de etapas del inventario</h2>';
  echo '<nav class="nav">';
- foreach([1,2,3] as $n){
+ foreach([1,2,3,4] as $n){
   echo '<a class="btn '.($stage===$n?'':'secondary').'" href="'.
    v155e(v155url(['monitor1616'=>$n])).'">Conteo '.$n.'</a>';
  }
@@ -238,7 +238,7 @@ function gyd1616Summary(
 
   if($r['motivo'])$m['documented']++;
 
-  if($stage===2&&$r['estado']==='SOLICITAR CONTEO 3'){
+  if($r['estado']==='SOLICITAR CONTEO '.($stage+1)){
    $m['next']++;
   }
  }
@@ -435,8 +435,8 @@ function gyd1616Monitor(array $summary,int $stage):void{
   gyd1616Small('Sobrantes',$m['surplus']);
   gyd1616Small('Documentados',$m['documented']);
 
-  if($stage===2){
-   gyd1616Small('Requieren o pasan a C3',$m['next']);
+  if($stage<4){
+   gyd1616Small('Requieren o pasan a C'.($stage+1),$m['next']);
   }
 
   echo '</div>';

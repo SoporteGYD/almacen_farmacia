@@ -2,13 +2,13 @@
 declare(strict_types=1);
 // Read-only aggregation of the authoritative controller results. A row in bodega is a location, not a SKU.
 function gydDashSummary(array $rows, bool $closed): array {
- $s=array_fill_keys(['ref','physical','covered','shortage','surplus','provisional_short','provisional_surplus','confirmed_short','confirmed_surplus','total','resolved','pending','unknown','zero','square1','square2','square3','square_other','different','net'],0);
+ $s=array_fill_keys(['ref','physical','covered','shortage','surplus','provisional_short','provisional_surplus','confirmed_short','confirmed_surplus','total','resolved','pending','unknown','zero','square1','square2','square3','square4','square_other','different','net'],0);
  foreach($rows as $r){$ref=$r['referencia']??null;$f=(int)($r['fisico']??0);$net=(int)($r['neto']??0);$state=$r['estado']??'';$d=$r['dif']??null;
   if($ref!==null&&(int)$ref===0&&$f===0&&$net===0&&in_array($state,['CUADRADO','CERO SIN HALLAZGO','CERO NO OBLIGATORIO'],true)){$s['zero']++;continue;}
   $s['total']++;$s['physical']+=$f;$s['net']+=$net;if($ref!==null){$s['ref']+=(int)$ref;$s['covered']+=min((int)$ref,max(0,$f-$net));}
   if($ref===null||$d===null){$s['unknown']++;$s['pending']++;continue;}
   $d=(int)$d; $resolved=in_array($state,['CUADRADO','FALTANTE ACLARADO','SOBRANTE ACLARADO'],true);$s[$resolved?'resolved':'pending']++;
-  if($d===0&&$state==='CUADRADO'){$stage=(int)($r['conteo_etapa']??1);$mot=(string)($r['motivo']??'');$key=$stage===1?(((int)($r['revisiones']??0)>0&&!isset($r['conteo_etapa']))?'square_other':'square1'):($mot==='CUADRADO EN CONTEO 2'?'square2':($mot==='CUADRADO EN CONTEO 3'?'square3':'square_other'));$s[$key]++;}
+  if($d===0&&$state==='CUADRADO'){$stage=(int)($r['conteo_etapa']??1);$mot=(string)($r['motivo']??'');$key=$stage===1?(((int)($r['revisiones']??0)>0&&!isset($r['conteo_etapa']))?'square_other':'square1'):($mot==='CUADRADO EN CONTEO 2'?'square2':($mot==='CUADRADO EN CONTEO 3'?'square3':($mot==='CUADRADO EN CONTEO 4'?'square4':'square_other')));$s[$key]++;}
   if($d!==0){$s['different']++;$s['shortage']+=max(0,-$d);$s['surplus']+=max(0,$d);if($d<0)$s[$state==='FALTANTE ACLARADO'?'confirmed_short':'provisional_short']+=-$d;else $s[$state==='SOBRANTE ACLARADO'?'confirmed_surplus':'provisional_surplus']+=$d;}
  }
  return $s+['closed'=>$closed];
@@ -46,11 +46,11 @@ function gydDashXlsx(array $d,string $branch='',string $type=''):string{
  $match=static fn($x)=>($branch===''||$x['branch']===$branch)&&($type===''||($x['type']??(($x['area']??'')==='BODEGA'?'BODEGA':'FARMACIA'))===$type);
  $sets=[
  'Resumen'=>[['Sucursal','Tipo','Referencia','Físico','Faltantes evaluados','Sobrantes evaluados','Filas evaluables','Conciliadas','Pendientes','Áreas cerradas','Áreas','Cierre administrativo']],
- 'Reconteos'=>[['Sucursal','Tipo','Cuadradas C1','Cuadradas C2','Cuadradas C3','Etapa sin verificar','Faltantes confirmados','Faltantes pendientes','Sobrantes aclarados','Sobrantes pendientes','Sin resultado','Piezas agregadas en reconteos','Operaciones de reconteo']],
+ 'Reconteos'=>[['Sucursal','Tipo','Cuadradas C1','Cuadradas C2','Cuadradas C3','Cuadradas C4','Etapa sin verificar','Faltantes confirmados','Faltantes pendientes','Sobrantes aclarados','Sobrantes pendientes','Sin resultado','Piezas agregadas en reconteos','Operaciones de reconteo']],
  'Equipos'=>[['Sucursal','Área','Usuarios asignados','Capturados','Plan conocido','Operaciones','Piezas físicas','Primera actividad','Última actividad','Estado','Errores de simulación','Bloqueos recuperados']],
  'Colaboradores'=>[['Colaborador','Sucursal','Área','Referencias distintas','Operaciones','Primera actividad','Última actividad']]
  ];
- foreach(array_filter($d['groups'],$match) as $x){$sets['Resumen'][]=[$x['branch'],$x['type'],$x['ref'],$x['physical'],$x['shortage'],$x['surplus'],$x['total'],$x['resolved'],$x['pending'],$x['areas_closed'],$x['areas'],$x['admin_closed']?'CERRADO':'PENDIENTE'];$sets['Reconteos'][]=[$x['branch'],$x['type'],$x['square1'],$x['square2'],$x['square3'],$x['square_other'],$x['confirmed_short'],$x['provisional_short'],$x['confirmed_surplus'],$x['provisional_surplus'],$x['unknown'],$x['recovered_pieces'],$x['recount_ops']];}
+ foreach(array_filter($d['groups'],$match) as $x){$sets['Resumen'][]=[$x['branch'],$x['type'],$x['ref'],$x['physical'],$x['shortage'],$x['surplus'],$x['total'],$x['resolved'],$x['pending'],$x['areas_closed'],$x['areas'],$x['admin_closed']?'CERRADO':'PENDIENTE'];$sets['Reconteos'][]=[$x['branch'],$x['type'],$x['square1'],$x['square2'],$x['square3'],$x['square4']??0,$x['square_other'],$x['confirmed_short'],$x['provisional_short'],$x['confirmed_surplus'],$x['provisional_surplus'],$x['unknown'],$x['recovered_pieces'],$x['recount_ops']];}
  foreach(array_filter($d['teams'],$match) as $x)$sets['Equipos'][]=[$x['branch'],$x['area'],$x['members'],$x['processed'],$x['plan'],$x['ops'],$x['pieces'],$x['first'],$x['last'],$x['closed']?'CERRADA':'ABIERTA',$x['errors'],$x['recovered']];
  foreach(array_filter($d['people'],$match) as $x)$sets['Colaboradores'][]=[$x['name'],$x['branch'],$x['area'],$x['distinct'],$x['ops'],$x['first'],$x['last']];
 

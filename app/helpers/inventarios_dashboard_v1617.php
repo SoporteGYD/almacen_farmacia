@@ -63,7 +63,7 @@ function gyd1617Activity(
  AND d.etapa=s.etapa
 
  WHERE e.jornada_id=?
- AND s.etapa IN (2,3)
+ AND s.etapa IN (2,3,4)
 
  AND (
   s.por_area168=0
@@ -111,7 +111,7 @@ function gyd1617Activity(
 
   $stage=(int)($d['etapa']??0);
 
-  if(!in_array($stage,[2,3],true))continue;
+  if(!in_array($stage,[2,3,4],true))continue;
 
   $key=$x['accion']==='BODEGA169_GUARDAR'
    ?'BODEGA:'.$stage
@@ -198,7 +198,7 @@ function gyd1617Activity(
   FROM gyd_v169_bodega t
   JOIN usuarios u ON u.id=t.usuario_id
   WHERE t.jornada_id=?
-  AND t.etapa IN(2,3)
+  AND t.etapa IN(2,3,4)
   GROUP BY t.etapa,u.nombre
  ");
 
